@@ -1,0 +1,89 @@
+"""Local web server for the dashboard. Only listens on 127.0.0.1."""
+
+from __future__ import annotations
+
+import json
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from . import updater
+from .version import __version__
+
+HOST = "127.0.0.1"
+PORT = 8765
+
+
+def web_dir() -> Path:
+    # PyInstaller unpacks bundled data into sys._MEIPASS.
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
+    return base / "web" if (base / "web").is_dir() else Path(__file__).parent / "web"
+
+
+class Handler(BaseHTTPRequestHandler):
+    server: "DashboardServer"
+
+    def log_message(self, fmt, *args):  # keep the console quiet
+        pass
+
+    def _send(self, code: int, body: bytes, ctype: str) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, data, code: int = 200) -> None:
+        self._send(code, json.dumps(data).encode(), "application/json")
+
+    def do_GET(self):
+        if self.path in ("/", "/index.html"):
+            self._send(200, (web_dir() / "index.html").read_bytes(), "text/html; charset=utf-8")
+        elif self.path == "/api/status":
+            self._json({"version": __version__, "frozen": updater.is_frozen()})
+        elif self.path == "/api/update":
+            self._json(updater.check_for_update().to_dict())
+        else:
+            self._json({"error": "not found"}, 404)
+
+    def do_POST(self):
+        # Reject cross-site requests: only the dashboard itself may trigger actions.
+        origin = self.headers.get("Origin")
+        if origin and origin not in (f"http://{HOST}:{PORT}", f"http://localhost:{PORT}"):
+            return self._json({"error": "forbidden"}, 403)
+
+        if self.path == "/api/update/apply":
+            info = updater.check_for_update()
+            if not info.available or not info.download_url:
+                return self._json({"ok": False, "error": info.error or "No update available."}, 400)
+            try:
+                updater.apply_update(info.download_url)
+            except Exception as exc:
+                return self._json({"ok": False, "error": str(exc)}, 500)
+            self._json({"ok": True, "version": info.latest})
+            self.server.request_exit()
+        else:
+            self._json({"error": "not found"}, 404)
+
+
+class DashboardServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def request_exit(self) -> None:
+        # Shut down from another thread; shutdown() blocks until serve_forever returns.
+        threading.Thread(target=self.shutdown, daemon=True).start()
+
+
+def make_server(retry_seconds: float = 15) -> DashboardServer:
+    """Bind the port, retrying while a previous copy (e.g. mid-update) releases it."""
+    deadline = time.monotonic() + retry_seconds
+    while True:
+        try:
+            return DashboardServer((HOST, PORT), Handler)
+        except OSError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.5)

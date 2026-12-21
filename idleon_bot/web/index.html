@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IdleonBot</title>
+<style>
+  :root { color-scheme: dark; --bg:#16181d; --card:#1f232b; --line:#2e333d; --text:#e6e8ec; --muted:#9aa1ad; --accent:#7c9cff; --ok:#5fd38d; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; justify-content:space-between; padding:16px 24px; border-bottom:1px solid var(--line); }
+  h1 { font-size:18px; margin:0; }
+  .muted { color:var(--muted); }
+  main { max-width:760px; margin:24px auto; padding:0 24px; display:grid; gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 20px; }
+  .card h2 { font-size:15px; margin:0 0 6px; }
+  #update { display:none; border-color:var(--accent); }
+  button { background:var(--accent); color:#0d1020; border:0; border-radius:6px; padding:8px 14px; font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+</style>
+</head>
+<body>
+<header>
+  <h1>IdleonBot</h1>
+  <span class="muted" id="version">…</span>
+</header>
+<main>
+  <section class="card" id="update">
+    <h2>Update available: <span id="latest"></span></h2>
+    <p class="muted" id="update-note">The app will restart on the new version and this page will reload.</p>
+    <button id="update-btn">Update now</button>
+  </section>
+
+  <section class="card">
+    <h2>Key presser</h2>
+    <p class="muted">Coming in step 2: Ctrl interval, randomness, timer and start/stop.</p>
+  </section>
+
+  <section class="card">
+    <h2>XP tracker</h2>
+    <p class="muted">Coming in step 4: level and XP % read from the game, with gains per hour.</p>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let currentVersion = null;
+
+async function getJSON(url, opts) {
+  const r = await fetch(url, opts);
+  return r.json();
+}
+
+async function loadStatus() {
+  const s = await getJSON("/api/status");
+  currentVersion = s.version;
+  $("version").textContent = "v" + s.version.replace(/^v/, "");
+}
+
+async function checkUpdate() {
+  const u = await getJSON("/api/update");
+  if (!u.available) return;
+  $("latest").textContent = u.latest;
+  $("update").style.display = "block";
+  if (!u.can_self_update) {
+    $("update-btn").disabled = true;
+    $("update-note").textContent = "You're running from source. Pull the latest code instead.";
+  }
+}
+
+async function waitForRestart(oldVersion) {
+  // The new copy takes over the same address; reload once it answers with a new version.
+  for (let i = 0; i < 120; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    try {
+      const s = await getJSON("/api/status");
+      if (s.version !== oldVersion) return location.reload();
+    } catch (_) { /* server restarting */ }
+  }
+  $("update-note").textContent = "The new version didn't start. Open IdleonBot.exe again.";
+}
+
+$("update-btn").onclick = async () => {
+  $("update-btn").disabled = true;
+  $("update-note").textContent = "Downloading…";
+  try {
+    const res = await getJSON("/api/update/apply", { method: "POST" });
+    if (!res.ok) throw new Error(res.error);
+    $("update-note").textContent = "Restarting on " + res.version + "…";
+    waitForRestart(currentVersion);
+  } catch (e) {
+    $("update-note").textContent = "Update failed: " + e.message;
+    $("update-btn").disabled = false;
+  }
+};
+
+loadStatus().then(checkUpdate);
+</script>
+</body>
+</html>
