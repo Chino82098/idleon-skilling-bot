@@ -13,12 +13,31 @@ is coming next.
   so presses aren't perfectly regular. Key hold time is randomized too.
 - **Stop after:** optional timer in minutes; 0 runs until you stop it.
 - **Send mode:**
-  - *Background* posts Ctrl straight to the game window, so you can keep using
-    your PC. Try this first; if your XP doesn't move, the game is ignoring it.
-  - *Quick focus swap* brings the game to the front for a split second on each
-    press, then gives focus back. Can interrupt typing.
+  - *Background* sends Ctrl to the game window without bringing it forward, so
+    you can keep using your PC. It has three methods:
+    - **A: Fake focus + post key** (default) tells the game window it's focused,
+      then posts the key. Chromium-based games ignore keys when unfocused.
+    - **B: Fake focus + direct send** is the same, but delivers the key synchronously.
+    - **C: Post key only** works for simple Win32 games.
+  - *Quick focus swap* brings the game to the front briefly on each press, then
+    gives focus back. Raise **Focus delay** if presses don't register. Can
+    interrupt typing.
   - *Only when game is in front* presses only while IdleOn is the active window.
 - **Game window title:** the window to send to, `IdleOn` by default.
+
+### If background mode doesn't work
+
+Chromium-based games can pause when their window is completely covered. Try
+leaving a strip of the game window visible, or put it on a second monitor. If
+that helps, you can also try adding this to IdleOn's Steam launch options
+(Properties → General → Launch options):
+
+```
+--disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --disable-renderer-backgrounding
+```
+
+The **Game window check** card on the dashboard shows the window's class and
+program, which helps debug input problems.
 
 Settings are saved in `%APPDATA%\IdleonBot\settings.json`.
 

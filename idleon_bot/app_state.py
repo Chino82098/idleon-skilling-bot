@@ -22,6 +22,14 @@ class AppState:
     def settings_dict(self) -> dict:
         return asdict(self.settings) | {"modes": list(settings_mod.MODES), "hotkeys": list(settings_mod.HOTKEYS)}
 
+    def window_info(self) -> dict:
+        if not winkeys.IS_WINDOWS:
+            return {"found": False, "error": "Not running on Windows."}
+        hwnd = winkeys.find_window(self.settings.window_title)
+        if hwnd is None:
+            return {"found": False, "error": f'No window called "{self.settings.window_title}".'}
+        return {"found": True} | winkeys.window_info(hwnd)
+
     def update_settings(self, data: dict) -> dict:
         with self._lock:
             old_hotkey = self.settings.hotkey

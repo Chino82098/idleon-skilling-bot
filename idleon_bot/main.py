@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import sys
+import threading
 import webbrowser
 
 from . import updater
@@ -12,7 +14,7 @@ from .version import __version__
 
 def main() -> None:
     after_update = "--after-update" in sys.argv
-    updater.cleanup_old_exe()
+    threading.Thread(target=updater.cleanup_old_exe, daemon=True).start()
 
     try:
         server = make_server()
@@ -24,7 +26,7 @@ def main() -> None:
     url = f"http://{HOST}:{PORT}/"
     print(f"IdleonBot {__version__} running at {url}")
     print("Close this window to stop the bot.")
-    if not after_update:  # after an update the open dashboard tab reloads itself
+    if not after_update and not os.environ.get("IDLEONBOT_NO_BROWSER"):  # after an update the open dashboard tab reloads itself
         webbrowser.open(url)
     server.serve_forever()
 

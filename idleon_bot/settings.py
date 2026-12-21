@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 MODES = ("background", "focus_swap", "foreground_only")
+BG_METHODS = ("fake_focus", "post", "send")
 
 
 @dataclass
@@ -18,6 +19,8 @@ class Settings:
     hold_max_ms: int = 90
     timer_minutes: int = 0         # 0 = run until stopped
     mode: str = "background"
+    bg_method: str = "fake_focus"  # how background mode delivers the key, see winkeys.post_ctrl
+    focus_delay_ms: int = 150      # focus swap: wait after focusing the game and after pressing
     window_title: str = "IdleOn"   # matched case-insensitively against window titles
     hotkey: str = "F8"             # global start/stop key
 
@@ -30,6 +33,9 @@ class Settings:
         s.timer_minutes = max(0, min(int(s.timer_minutes), 24 * 60))
         if s.mode not in MODES:
             s.mode = "background"
+        if s.bg_method not in BG_METHODS:
+            s.bg_method = "fake_focus"
+        s.focus_delay_ms = max(0, min(int(s.focus_delay_ms), 2000))
         s.window_title = (str(s.window_title).strip() or "IdleOn")[:100]
         s.hotkey = str(s.hotkey).upper() if str(s.hotkey).upper() in HOTKEYS else "F8"
         return s

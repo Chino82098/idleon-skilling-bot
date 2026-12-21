@@ -16,3 +16,8 @@ def test_is_newer():
 
 def test_dev_build_never_offered_update():
     assert not is_newer("v9.9.9", "0.0.0-dev")
+
+
+def test_relaunch_env_resets_pyinstaller_state():
+    from idleon_bot.updater import relaunch_env
+    assert relaunch_env()["PYINSTALLER_RESET_ENVIRONMENT"] == "1"
