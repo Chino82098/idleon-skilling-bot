@@ -85,6 +85,15 @@
         <option value="foreground_only">Only when game is in front</option>
       </select><span></span></div>
     <p class="hint" id="mode-hint"></p>
+    <div class="row" id="bg_method_row"><label for="bg_method">Background method</label>
+      <select id="bg_method">
+        <option value="fake_focus">A: Fake focus + post key</option>
+        <option value="send">B: Fake focus + direct send</option>
+        <option value="post">C: Post key only</option>
+      </select><span></span></div>
+    <div class="row" id="focus_delay_row"><label for="focus_delay_ms">Focus delay</label>
+      <input type="range" id="focus_delay_ms" min="0" max="1000" step="10">
+      <span><span id="focus_delay_ms_v"></span> ms</span></div>
     <div class="row"><label for="hotkey">Start/stop hotkey</label>
       <select id="hotkey"></select><span></span></div>
     <div class="row"><label for="window_title">Game window title</label>
@@ -93,6 +102,14 @@
       <summary class="muted">Activity log</summary>
       <ul id="events"></ul>
     </details>
+  </section>
+
+  <section class="card">
+    <h2>Game window check</h2>
+    <p class="hint">What the bot sees. If a mode doesn't work, copy this and send it to me.</p>
+    <pre id="wininfo" style="white-space:pre-wrap;font:12px/1.5 ui-monospace,Consolas,monospace;color:var(--muted);margin:8px 0"></pre>
+    <button id="wininfo-refresh">Refresh</button>
+    <button id="wininfo-copy">Copy</button>
   </section>
 
   <section class="card">
@@ -154,8 +171,8 @@ $("update-btn").onclick = async () => {
 
 // ---- presser + settings ------------------------------------------------
 const MODE_HINTS = {
-  background: "Sends Ctrl straight to the game window, so you can keep working. Some games ignore this; if your XP doesn't move, try another mode.",
-  focus_swap: "Brings the game forward for a split second each press, then gives focus back. Works more often, but can interrupt typing.",
+  background: "Sends Ctrl straight to the game window, so you can keep working. Try methods A, B and C below; if XP doesn't move with any, keep part of the game window visible and try again.",
+  focus_swap: "Brings the game forward briefly each press, then gives focus back. If it doesn't register, raise the focus delay. Can interrupt typing.",
   foreground_only: "Presses only while the game is the active window, and pauses when you switch away.",
 };
 const fmt = (s) => { s = Math.max(0, s|0); const h = (s/3600)|0, m = ((s%3600)/60)|0, x = s%60;
@@ -177,21 +194,25 @@ async function saveSettings() {
     mode: $("mode").value,
     hotkey: $("hotkey").value,
     window_title: $("window_title").value,
+    bg_method: $("bg_method").value,
+    focus_delay_ms: +$("focus_delay_ms").value,
   };
   showSettings(await getJSON("/api/settings", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) }));
 }
 function showSettings(s) {
   if (!$("hotkey").options.length)
     $("hotkey").innerHTML = s.hotkeys.map((k) => `<option>${k}</option>`).join("");
-  for (const k of ["interval_ms", "jitter_pct", "hold_max_ms", "timer_minutes", "mode", "hotkey", "window_title"])
+  for (const k of ["interval_ms", "jitter_pct", "hold_max_ms", "timer_minutes", "mode", "hotkey", "window_title", "bg_method", "focus_delay_ms"])
     if (document.activeElement !== $(k)) $(k).value = s[k];
-  for (const k of ["interval_ms", "jitter_pct", "hold_min_ms", "hold_max_ms"]) $(k + "_v").textContent = s[k];
+  for (const k of ["interval_ms", "jitter_pct", "hold_min_ms", "hold_max_ms", "focus_delay_ms"]) $(k + "_v").textContent = s[k];
+  $("bg_method_row").style.display = s.mode === "background" ? "" : "none";
+  $("focus_delay_row").style.display = s.mode === "focus_swap" ? "" : "none";
   $("mode-hint").textContent = MODE_HINTS[s.mode];
   $("hk").textContent = s.hotkey;
 }
-for (const k of ["interval_ms", "jitter_pct", "hold_max_ms"])
+for (const k of ["interval_ms", "jitter_pct", "hold_max_ms", "focus_delay_ms"])
   $(k).addEventListener("input", () => { $(k + "_v").textContent = $(k).value; scheduleSave(); });
-for (const k of ["timer_minutes", "mode", "hotkey", "window_title"])
+for (const k of ["timer_minutes", "mode", "hotkey", "window_title", "bg_method"])
   $(k).addEventListener("change", scheduleSave);
 
 let running = false;
@@ -216,7 +237,18 @@ async function poll() {
   try { showPresser(await getJSON("/api/presser")); } catch (_) {}
 }
 
+async function loadWindowInfo() {
+  const w = await getJSON("/api/window");
+  $("wininfo").textContent = w.found
+    ? [`Title: ${w.title}`, `Class: ${w.class}`, `Program: ${w.exe}`, `Child windows: ${w.children.join(", ") || "none"}`,
+       `In front: ${w.foreground}`, `Minimized: ${w.minimized}`].join("\n")
+    : w.error;
+}
+$("wininfo-refresh").onclick = loadWindowInfo;
+$("wininfo-copy").onclick = () => navigator.clipboard.writeText($("wininfo").textContent);
+
 loadStatus().then(checkUpdate);
+loadWindowInfo();
 getJSON("/api/settings").then(showSettings);
 poll();
 setInterval(poll, 1000);

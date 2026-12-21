@@ -62,7 +62,8 @@ class Presser:
                 message="Starting",
                 events=self.status.events,
             )
-            self.status.log(f"Started ({s.mode.replace('_', ' ')} mode)")
+            detail = f", {s.bg_method.replace('_', ' ')}" if s.mode == "background" else ""
+            self.status.log(f"Started ({s.mode.replace('_', ' ')} mode{detail})")
             self._stop.clear()
             self._thread = threading.Thread(target=self._run, name="presser", daemon=True)
             self._thread.start()
@@ -129,9 +130,9 @@ class Presser:
             hold = hold_s(s, self._rng)
             pressed = True
             if s.mode == "background":
-                self._keys.post_ctrl(hwnd, hold)
+                self._keys.post_ctrl(hwnd, hold, s.bg_method)
             elif s.mode == "focus_swap":
-                pressed = self._keys.focus_swap_ctrl(hwnd, hold)
+                pressed = self._keys.focus_swap_ctrl(hwnd, hold, s.focus_delay_ms / 1000)
             else:  # foreground_only
                 if self._keys.is_foreground(hwnd):
                     self._keys.send_ctrl(hold)

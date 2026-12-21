@@ -70,6 +70,14 @@ if IS_WINDOWS:
     user32.IsWindow.argtypes = [wintypes.HWND]
     user32.IsIconic.argtypes = [wintypes.HWND]
     user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    user32.SendMessageW.restype = ctypes.c_ssize_t
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)
+    ]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     user32.GetForegroundWindow.restype = wintypes.HWND
     user32.SetForegroundWindow.argtypes = [wintypes.HWND]
     user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
@@ -149,15 +157,84 @@ def _key_lparam(up: bool) -> int:
     return lp
 
 
-def post_ctrl(hwnd: int, hold_s: float) -> None:
-    """Background mode: post key messages to the window without focusing it."""
+BACKGROUND_METHODS = ("fake_focus", "post", "send")
+
+WM_ACTIVATE = 0x0006
+WM_SETFOCUS = 0x0007
+WM_ACTIVATEAPP = 0x001C
+WM_NCACTIVATE = 0x0086
+WA_ACTIVE = 1
+
+
+def _fake_focus(hwnd: int, targets: list[int]) -> None:
+    """Tell the window it is active without actually bringing it forward.
+
+    Chromium-based games (Electron/NW.js) drop key events, and many HTML5
+    engines clear held keys, while the page thinks it doesn't have focus. These
+    messages make the page believe it is focused. Windows doesn't send it a
+    "lost focus" message afterwards because it never really had focus.
+    """
+    user32.SendMessageW(hwnd, WM_ACTIVATEAPP, 1, 0)
+    user32.SendMessageW(hwnd, WM_NCACTIVATE, 1, 0)
+    user32.SendMessageW(hwnd, WM_ACTIVATE, WA_ACTIVE, 0)
+    for t in targets:
+        user32.SendMessageW(t, WM_SETFOCUS, 0, 0)
+
+
+def post_ctrl(hwnd: int, hold_s: float, method: str = "fake_focus") -> None:
+    """Background mode: deliver Ctrl to the window without bringing it forward.
+
+    method:
+      fake_focus  make the window think it's focused, then post the key
+      post        just post the key messages (works for simple Win32 games)
+      send        like fake_focus but delivers the key synchronously with SendMessage
+    """
     _require_windows()
     targets = _input_targets(hwnd)
+    if method in ("fake_focus", "send"):
+        _fake_focus(hwnd, targets)
+    deliver = user32.SendMessageW if method == "send" else user32.PostMessageW
     for t in targets:
-        user32.PostMessageW(t, WM_KEYDOWN, VK_CONTROL, _key_lparam(up=False))
+        deliver(t, WM_KEYDOWN, VK_CONTROL, _key_lparam(up=False))
     time.sleep(hold_s)
     for t in targets:
-        user32.PostMessageW(t, WM_KEYUP, VK_CONTROL, _key_lparam(up=True))
+        deliver(t, WM_KEYUP, VK_CONTROL, _key_lparam(up=True))
+
+
+def window_info(hwnd: int) -> dict:
+    """Details about the game window, shown in the dashboard to help debug input."""
+    _require_windows()
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    exe = ""
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    h = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
+    if h:
+        try:
+            buf = ctypes.create_unicode_buffer(520)
+            size = wintypes.DWORD(520)
+            if kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+                exe = buf.value
+        finally:
+            kernel32.CloseHandle(h)
+
+    children: list[str] = []
+
+    @WNDENUMPROC
+    def cb(child, _):
+        if len(children) < 30:
+            children.append(_text(user32.GetClassNameW, child))
+        return True
+
+    user32.EnumChildWindows(hwnd, cb, 0)
+    return {
+        "title": _text(user32.GetWindowTextW, hwnd),
+        "class": _text(user32.GetClassNameW, hwnd),
+        "exe": exe,
+        "children": children,
+        "foreground": user32.GetForegroundWindow() == hwnd,
+        "minimized": bool(user32.IsIconic(hwnd)),
+    }
 
 
 def _send_input_ctrl(up: bool) -> None:
@@ -196,7 +273,7 @@ def _force_foreground(hwnd: int) -> bool:
     return user32.GetForegroundWindow() == hwnd
 
 
-def focus_swap_ctrl(hwnd: int, hold_s: float) -> bool:
+def focus_swap_ctrl(hwnd: int, hold_s: float, settle_s: float = 0.15) -> bool:
     """Bring the game forward, press Ctrl, then hand focus back. Returns False if
     Windows wouldn't let the game come to the front."""
     _require_windows()
@@ -206,8 +283,9 @@ def focus_swap_ctrl(hwnd: int, hold_s: float) -> bool:
         return True
     if not _force_foreground(hwnd):
         return False
-    time.sleep(0.03)  # let the game register focus
+    time.sleep(settle_s)  # give the game a few frames to notice it has focus
     send_ctrl(hold_s)
+    time.sleep(settle_s)  # and to process the key before it loses focus again
     if previous and user32.IsWindow(previous):
         _force_foreground(previous)
     return True

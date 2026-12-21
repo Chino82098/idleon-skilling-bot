@@ -18,13 +18,14 @@ class FakeKeys:
     def window_exists(self, hwnd):
         return hwnd == self.window
 
-    def post_ctrl(self, hwnd, hold):
+    def post_ctrl(self, hwnd, hold, method):
         self.posted += 1
+        self.method = method
 
     def send_ctrl(self, hold):
         self.sent += 1
 
-    def focus_swap_ctrl(self, hwnd, hold):
+    def focus_swap_ctrl(self, hwnd, hold, settle):
         self.sent += 1
         return True
 
@@ -56,6 +57,7 @@ def test_background_mode_posts_keys():
     p = Presser(lambda: fast(mode="background"), keys=keys)
     run_for(p, 0.3)
     assert keys.posted >= 3 and keys.sent == 0
+    assert keys.method == "fake_focus"
     assert p.snapshot()["presses"] == keys.posted
 
 

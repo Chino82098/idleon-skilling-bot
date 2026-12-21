@@ -30,3 +30,11 @@ def test_non_windows_raises_clear_error():
         pytest.skip("only meaningful off Windows")
     with pytest.raises(winkeys.NotOnWindows):
         winkeys.find_window("IdleOn")
+
+
+@windows_only
+def test_window_info_on_desktop_window():
+    import ctypes
+    hwnd = ctypes.windll.user32.GetDesktopWindow()
+    info = winkeys.window_info(hwnd)
+    assert info["class"] and isinstance(info["children"], list)
