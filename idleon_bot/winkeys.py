@@ -116,6 +116,8 @@ NOT_GAME_EXES = {
     "windowsterminal.exe", "openconsole.exe", "conhost.exe", "cmd.exe", "powershell.exe", "pwsh.exe",
     "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe",
     "explorer.exe", "code.exe", "notepad.exe", "discord.exe", "idleonbot.exe", "python.exe", "pythonw.exe",
+    # Chat and AI apps where this project gets discussed, e.g. "Idleon Skilling Bot — Claude".
+    "claude.exe", "chatgpt.exe", "slack.exe", "ms-teams.exe", "teams.exe", "telegram.exe", "whatsapp.exe",
 }
 
 
