@@ -11,7 +11,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r requirements.txt pytest
+      - run: pip install -r requirements.txt pytest pillow
       - run: python -m pytest -q
 
   update-e2e:
@@ -33,6 +33,7 @@ jobs:
             pyinstaller --noconfirm --onefile --name IdleonBot --distpath "dist/$name" --workpath "build/$name" --add-data "idleon_bot/web;web" run.py
           done
           git checkout idleon_bot/version.py
+          dist/new/IdleonBot.exe --self-check
       - name: Update end to end
         timeout-minutes: 5
         run: python scripts/e2e_update_test.py

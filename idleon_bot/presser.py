@@ -49,7 +49,8 @@ class Presser:
         self.status = Status()
 
     # ---- control -------------------------------------------------------
-    def start(self) -> None:
+    def start(self, ends_at: float | None = None) -> None:
+        """Start pressing. ends_at keeps an earlier timer going instead of a new one."""
         with self._lock:
             if self._thread and self._thread.is_alive():
                 return
@@ -58,7 +59,7 @@ class Presser:
             self.status = Status(
                 running=True,
                 started_at=now,
-                ends_at=now + s.timer_minutes * 60 if s.timer_minutes else None,
+                ends_at=ends_at or (now + s.timer_minutes * 60 if s.timer_minutes else None),
                 message="Starting",
                 events=self.status.events,
             )

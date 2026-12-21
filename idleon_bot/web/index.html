@@ -25,6 +25,8 @@
   .status { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:8px; }
   .dot { width:10px; height:10px; border-radius:50%; background:#666; display:inline-block; }
   .dot.on { background:var(--ok); box-shadow:0 0 8px var(--ok); }
+  .dot.wait { background:#ffcf6b; }
+  .dot.bad { background:#ff7a7a; }
   .stats { display:flex; gap:24px; margin:8px 0 4px; }
   .stat b { display:block; font-size:20px; font-variant-numeric: tabular-nums; }
   .stat span { color:var(--muted); font-size:12px; }
@@ -62,6 +64,30 @@
       <div class="stat"><b id="remaining">–</b><span>timer left</span></div>
       <div class="stat"><b id="skipped">0</b><span>skipped</span></div>
     </div>
+  </section>
+
+  <section class="card" id="xp-card">
+    <h2>XP tracker</h2>
+    <div class="status">
+      <span class="dot" id="xp-dot"></span>
+      <strong id="xp-state">Waiting for the first reading</strong>
+    </div>
+    <p class="hint" id="xp-message"></p>
+    <p class="hint warn" id="xp-note"></p>
+    <div class="stats" style="flex-wrap:wrap">
+      <div class="stat"><b id="xp-level">–</b><span>level</span></div>
+      <div class="stat"><b id="xp-pct">–</b><span>XP</span></div>
+      <div class="stat"><b id="xp-gained">–</b><span id="xp-gained-label">gained</span></div>
+      <div class="stat"><b id="xp-rate">–</b><span id="xp-rate-label">per hour now</span></div>
+      <div class="stat"><b id="xp-base">–</b><span>per hour, bot off</span></div>
+    </div>
+    <p class="hint">"Measure normal rate" pauses the bot for 5 minutes to see how fast you gain XP without it, then starts it again.</p>
+    <p style="margin:10px 0 0">
+      <button id="xp-measure">Measure normal rate</button>
+      <button id="xp-reset">Reset gains</button>
+      <button id="xp-look">Show what the bot sees</button>
+    </p>
+    <img id="xp-picture" alt="Current picture of the game window" style="display:none;width:100%;margin-top:12px;border-radius:6px">
   </section>
 
   <section class="card">
@@ -115,10 +141,6 @@
     <ul id="winlist" style="list-style:none;padding:0;margin:8px 0;display:grid;gap:6px"></ul>
   </section>
 
-  <section class="card">
-    <h2>XP tracker</h2>
-    <p class="muted">Coming in step 4: level and XP % read from the game, with gains per hour.</p>
-  </section>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -245,6 +267,38 @@ async function poll() {
   try { showPresser(await getJSON("/api/presser")); } catch (_) {}
 }
 
+// ---- XP tracker --------------------------------------------------------
+const XP_STATES = {
+  working: ["Working", "on"], rising: ["XP is rising", "on"], measuring: ["Measuring normal rate", "wait"],
+  checking: ["Checking", "wait"], off: ["Bot is off", ""], unknown: ["Can't read XP", "bad"],
+  stalled: ["XP has stopped", "bad"], no_boost: ["No faster than normal", "bad"],
+};
+let measuring = false;
+const bigXp = (n) => { for (const [u, v] of [["QQ",1e18],["Q",1e15],["T",1e12],["B",1e9],["M",1e6],["K",1e3]])
+  if (n >= v) return (n / v).toFixed(1) + u; return String(Math.round(n)); };
+const rateText = (r) => !r ? "–" : r.xp != null ? bigXp(r.xp) : r.pct.toFixed(1) + "%";
+function showXp(x) {
+  const [label, dot] = XP_STATES[x.state];
+  measuring = x.state === "measuring" || x.measuring_left_s != null;
+  $("xp-dot").className = "dot " + dot;
+  $("xp-state").textContent = label + (x.measuring_left_s != null ? ` (${fmt(x.measuring_left_s)} left)` : "");
+  $("xp-message").textContent = x.message;
+  $("xp-note").textContent = [x.note, x.ocr_error && `Text reading isn't working, so XP is estimated from the bar. (${x.ocr_error})`].filter(Boolean).join(" ");
+  $("xp-level").textContent = x.level ?? "–";
+  $("xp-pct").textContent = x.pct == null ? "–" : x.pct + "%";
+  $("xp-gained").textContent = "+" + x.gained_pct.toFixed(1) + "%";
+  $("xp-gained-label").textContent = `gained in ${fmt(x.tracked_s)}` + (x.levels_gained ? `, ${x.levels_gained} level-up${x.levels_gained > 1 ? "s" : ""}` : "");
+  $("xp-rate").textContent = rateText(x.rate);
+  $("xp-base").textContent = rateText(x.baseline);
+  $("xp-measure").textContent = measuring ? "Cancel measuring" : "Measure normal rate";
+  document.title = (x.state === "stalled" || x.state === "no_boost" ? "⚠ " : "") + "IdleonBot";
+}
+const xpPost = async (path) => showXp(await getJSON(path, { method: "POST" }));
+$("xp-measure").onclick = () => xpPost(measuring ? "/api/xp/baseline/cancel" : "/api/xp/baseline");
+$("xp-reset").onclick = () => xpPost("/api/xp/reset");
+$("xp-look").onclick = () => { const p = $("xp-picture"); p.src = "/api/xp/picture.bmp?" + Date.now(); p.style.display = "block"; };
+async function pollXp() { try { showXp(await getJSON("/api/xp")); } catch (_) {} }
+
 async function loadWindowInfo() {
   const w = await getJSON("/api/window");
   $("wininfo").textContent = w.found
@@ -278,6 +332,8 @@ loadWindowList();
 getJSON("/api/settings").then(showSettings);
 poll();
 setInterval(poll, 1000);
+pollXp();
+setInterval(pollXp, 2000);
 </script>
 </body>
 </html>

@@ -75,3 +75,26 @@ def test_pick_window_none_when_only_non_game_windows():
 def test_list_windows_returns_titled_windows():
     for w in winkeys.list_windows():
         assert w["title"].strip() and "exe" in w and "class" in w
+
+
+@windows_only
+def test_grab_captures_a_covered_window():
+    import tkinter
+
+    from idleon_bot import capture
+
+    capture.enable_dpi_awareness()
+    red, cover = tkinter.Tk(), None
+    try:
+        red.title("capture target 8f3a1c")
+        red.configure(bg="#ff0000")
+        red.geometry("300x200+100+100")
+        red.update()
+        cover = tkinter.Toplevel(red, bg="#0000ff")
+        cover.geometry("500x400+50+50")
+        cover.attributes("-topmost", True)
+        cover.update()
+        frame = capture.grab(winkeys.find_window("capture target 8f3a1c", "python.exe"))
+        assert frame.rgb(frame.width // 2, frame.height // 2) == (255, 0, 0)
+    finally:
+        red.destroy()
