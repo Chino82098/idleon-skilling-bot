@@ -13,3 +13,26 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt pytest
       - run: python -m pytest -q
+
+  update-e2e:
+    # Builds an "old" and a "new" exe and checks the in-app Update replaces the
+    # running exe in place and restarts on the new version.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pyinstaller
+      - name: Build old and new exes
+        shell: bash
+        run: |
+          for v in old:1.0.0 new:9.9.9; do
+            name=${v%%:*}; ver=${v##*:}
+            echo "__version__ = \"$ver\"" > idleon_bot/version.py
+            pyinstaller --noconfirm --onefile --name IdleonBot --distpath "dist/$name" --workpath "build/$name" --add-data "idleon_bot/web;web" run.py
+          done
+          git checkout idleon_bot/version.py
+      - name: Update end to end
+        timeout-minutes: 5
+        run: python scripts/e2e_update_test.py

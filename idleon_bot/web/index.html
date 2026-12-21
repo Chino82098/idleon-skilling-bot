@@ -133,6 +133,7 @@ async function loadStatus() {
 }
 
 async function checkUpdate() {
+  if ($("update").style.display === "block") return;
   const u = await getJSON("/api/update");
   if (!u.available) return;
   $("latest").textContent = u.latest;
@@ -248,6 +249,7 @@ $("wininfo-refresh").onclick = loadWindowInfo;
 $("wininfo-copy").onclick = () => navigator.clipboard.writeText($("wininfo").textContent);
 
 loadStatus().then(checkUpdate);
+setInterval(checkUpdate, 15 * 60 * 1000);  // new releases show up without reopening the app
 loadWindowInfo();
 getJSON("/api/settings").then(showSettings);
 poll();
