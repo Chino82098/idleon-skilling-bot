@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import updater
+from .app_state import AppState
 from .version import __version__
 
 HOST = "127.0.0.1"
@@ -46,6 +47,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"version": __version__, "frozen": updater.is_frozen()})
         elif self.path == "/api/update":
             self._json(updater.check_for_update().to_dict())
+        elif self.path == "/api/presser":
+            self._json(self.server.state.status())
+        elif self.path == "/api/settings":
+            self._json(self.server.state.settings_dict())
         else:
             self._json({"error": "not found"}, 404)
 
@@ -55,6 +60,23 @@ class Handler(BaseHTTPRequestHandler):
         if origin and origin not in (f"http://{HOST}:{PORT}", f"http://localhost:{PORT}"):
             return self._json({"error": "forbidden"}, 403)
 
+        state = self.server.state
+        if self.path == "/api/presser/start":
+            state.presser.start()
+            return self._json(state.status())
+        if self.path == "/api/presser/stop":
+            state.presser.stop()
+            return self._json(state.status())
+        if self.path == "/api/settings":
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                data = json.loads(self.rfile.read(min(length, 10_000)) or b"{}")
+                if not isinstance(data, dict):
+                    raise ValueError("expected an object")
+                return self._json(state.update_settings(data))
+            except (ValueError, TypeError) as exc:
+                return self._json({"error": f"Bad settings: {exc}"}, 400)
+
         if self.path == "/api/update/apply":
             info = updater.check_for_update()
             if not info.available or not info.download_url:
@@ -63,6 +85,7 @@ class Handler(BaseHTTPRequestHandler):
                 updater.apply_update(info.download_url)
             except Exception as exc:
                 return self._json({"ok": False, "error": str(exc)}, 500)
+            state.presser.stop("Stopped for update")
             self._json({"ok": True, "version": info.latest})
             self.server.request_exit()
         else:
@@ -71,6 +94,13 @@ class Handler(BaseHTTPRequestHandler):
 
 class DashboardServer(ThreadingHTTPServer):
     daemon_threads = True
+    # On Windows SO_REUSEADDR lets a second copy bind the same port while the
+    # first is still running, so turn it off there.
+    allow_reuse_address = sys.platform != "win32"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.state = AppState()
 
     def request_exit(self) -> None:
         # Shut down from another thread; shutdown() blocks until serve_forever returns.
