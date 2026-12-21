@@ -105,11 +105,14 @@
   </section>
 
   <section class="card">
-    <h2>Game window check</h2>
-    <p class="hint">What the bot sees. If a mode doesn't work, copy this and send it to me.</p>
+    <h2>Game window</h2>
+    <p class="hint">The window the bot sends Ctrl to. Make sure this is the game, not this page or the bot's console.</p>
     <pre id="wininfo" style="white-space:pre-wrap;font:12px/1.5 ui-monospace,Consolas,monospace;color:var(--muted);margin:8px 0"></pre>
     <button id="wininfo-refresh">Refresh</button>
     <button id="wininfo-copy">Copy</button>
+    <h2 style="margin-top:16px">Pick the game window</h2>
+    <p class="hint">Open windows, front to back. <label><input type="checkbox" id="win-all"> show browsers and consoles too</label></p>
+    <ul id="winlist" style="list-style:none;padding:0;margin:8px 0;display:grid;gap:6px"></ul>
   </section>
 
   <section class="card">
@@ -198,9 +201,13 @@ async function saveSettings() {
     bg_method: $("bg_method").value,
     focus_delay_ms: +$("focus_delay_ms").value,
   };
+  // Typing a title by hand replaces a window picked from the list.
+  if (body.window_title !== shownTitle) body.window_exe = "";
   showSettings(await getJSON("/api/settings", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) }));
 }
+let shownTitle = null;
 function showSettings(s) {
+  shownTitle = s.window_title;
   if (!$("hotkey").options.length)
     $("hotkey").innerHTML = s.hotkeys.map((k) => `<option>${k}</option>`).join("");
   for (const k of ["interval_ms", "jitter_pct", "hold_max_ms", "timer_minutes", "mode", "hotkey", "window_title", "bg_method", "focus_delay_ms"])
@@ -245,12 +252,29 @@ async function loadWindowInfo() {
        `In front: ${w.foreground}`, `Minimized: ${w.minimized}`].join("\n")
     : w.error;
 }
-$("wininfo-refresh").onclick = loadWindowInfo;
+async function loadWindowList() {
+  const all = $("win-all").checked;
+  const wins = (await getJSON("/api/windows")).filter((w) => all || !w.likely_not_game);
+  const esc = (t) => t.replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  $("winlist").innerHTML = wins.length ? wins.map((w, i) =>
+    `<li style="display:flex;gap:10px;align-items:center"><button data-i="${i}">Use</button>
+     <span>${esc(w.title)} <span class="muted">(${esc(w.exe)})</span></span></li>`).join("")
+    : '<li class="muted">No windows found.</li>';
+  $("winlist").querySelectorAll("button").forEach((b) => b.onclick = async () => {
+    const w = wins[+b.dataset.i];
+    showSettings(await getJSON("/api/settings", { method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ window_title: w.title, window_exe: w.exe }) }));
+    loadWindowInfo();
+  });
+}
+$("win-all").onchange = loadWindowList;
+$("wininfo-refresh").onclick = () => { loadWindowInfo(); loadWindowList(); };
 $("wininfo-copy").onclick = () => navigator.clipboard.writeText($("wininfo").textContent);
 
 loadStatus().then(checkUpdate);
 setInterval(checkUpdate, 15 * 60 * 1000);  // new releases show up without reopening the app
 loadWindowInfo();
+loadWindowList();
 getJSON("/api/settings").then(showSettings);
 poll();
 setInterval(poll, 1000);

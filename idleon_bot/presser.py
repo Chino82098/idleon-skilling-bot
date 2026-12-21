@@ -109,9 +109,12 @@ class Presser:
 
     def _loop(self) -> None:
         hwnd = None
+        target = None
         while not self._stop.is_set():
             s = self._get_settings()
             st = self.status
+            if (s.window_title, s.window_exe) != target:  # user picked another window
+                target, hwnd = (s.window_title, s.window_exe), None
 
             if st.ends_at and time.time() >= st.ends_at:
                 st.running = False
@@ -120,7 +123,7 @@ class Presser:
                 return
 
             if hwnd is None or not self._keys.window_exists(hwnd):
-                hwnd = self._keys.find_window(s.window_title)
+                hwnd = self._keys.find_window(s.window_title, s.window_exe)
                 st.window_found = hwnd is not None
                 if hwnd is None:
                     st.message = f'Waiting for a window called "{s.window_title}"'

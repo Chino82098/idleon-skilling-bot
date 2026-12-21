@@ -109,30 +109,88 @@ def _text(fn, hwnd) -> str:
     return buf.value
 
 
-def find_window(title: str) -> int | None:
-    """Return the first visible top-level window whose title matches.
+# Windows that can contain "IdleOn" in their title but are never the game:
+# the bot's own console, the dashboard tab, editors and file explorers.
+NOT_GAME_CLASSES = {"CASCADIA_HOSTING_WINDOW_CLASS", "ConsoleWindowClass", "CabinetWClass"}
+NOT_GAME_EXES = {
+    "windowsterminal.exe", "openconsole.exe", "conhost.exe", "cmd.exe", "powershell.exe", "pwsh.exe",
+    "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe",
+    "explorer.exe", "code.exe", "notepad.exe", "discord.exe", "idleonbot.exe", "python.exe", "pythonw.exe",
+}
 
-    An exact (case-insensitive) match wins over a partial one, so a browser tab
-    called "IdleOn wiki" isn't picked over the game itself.
+
+def _exe_name(path: str) -> str:
+    return path.replace("/", "\\").rsplit("\\", 1)[-1].lower()
+
+
+def is_not_game(win: dict) -> bool:
+    return win["class"] in NOT_GAME_CLASSES or _exe_name(win["exe"]) in NOT_GAME_EXES
+
+
+def pick_window(windows: list[dict], title: str, exe: str = "") -> dict | None:
+    """Choose the game window from a list of {hwnd, title, class, exe} dicts.
+
+    If the user picked a window on the dashboard, exe is that program's file
+    name and wins. Otherwise skip consoles, browsers and the like, and prefer an
+    exact title match over a partial one.
     """
-    _require_windows()
     want = title.strip().lower()
-    exact: list[int] = []
-    partial: list[int] = []
+    exe = exe.strip().lower()
+    if exe:
+        same_exe = [w for w in windows if _exe_name(w["exe"]) == exe]
+        exact = [w for w in same_exe if w["title"].strip().lower() == want]
+        if exact or same_exe:
+            return (exact or same_exe)[0]
+    candidates = [w for w in windows if not is_not_game(w)]
+    exact = [w for w in candidates if w["title"].strip().lower() == want]
+    partial = [w for w in candidates if want and want in w["title"].lower()]
+    hits = exact or partial
+    return hits[0] if hits else None
+
+
+def _process_exe(hwnd: int) -> str:
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    h = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
+    if not h:
+        return ""
+    try:
+        buf = ctypes.create_unicode_buffer(520)
+        size = wintypes.DWORD(520)
+        if kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+            return buf.value
+        return ""
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def list_windows() -> list[dict]:
+    """All visible top-level windows that have a title, front to back."""
+    _require_windows()
+    out: list[dict] = []
 
     @WNDENUMPROC
     def cb(hwnd, _):
         if user32.IsWindowVisible(hwnd):
-            t = _text(user32.GetWindowTextW, hwnd).strip().lower()
-            if t == want:
-                exact.append(hwnd)
-            elif want and want in t:
-                partial.append(hwnd)
+            title = _text(user32.GetWindowTextW, hwnd)
+            if title.strip():
+                out.append({
+                    "hwnd": hwnd,
+                    "title": title,
+                    "class": _text(user32.GetClassNameW, hwnd),
+                    "exe": _process_exe(hwnd),
+                })
         return True
 
     user32.EnumWindows(cb, 0)
-    hits = exact or partial
-    return hits[0] if hits else None
+    return out
+
+
+def find_window(title: str, exe: str = "") -> int | None:
+    """Return the game window's handle, or None. See pick_window."""
+    win = pick_window(list_windows(), title, exe)
+    return win["hwnd"] if win else None
 
 
 def _input_targets(hwnd: int) -> list[int]:
@@ -204,19 +262,7 @@ def post_ctrl(hwnd: int, hold_s: float, method: str = "fake_focus") -> None:
 def window_info(hwnd: int) -> dict:
     """Details about the game window, shown in the dashboard to help debug input."""
     _require_windows()
-    pid = wintypes.DWORD()
-    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-    exe = ""
-    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-    h = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
-    if h:
-        try:
-            buf = ctypes.create_unicode_buffer(520)
-            size = wintypes.DWORD(520)
-            if kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
-                exe = buf.value
-        finally:
-            kernel32.CloseHandle(h)
+    exe = _process_exe(hwnd)
 
     children: list[str] = []
 

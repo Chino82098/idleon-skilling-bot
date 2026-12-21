@@ -12,7 +12,7 @@ class FakeKeys:
         self.posted = 0
         self.sent = 0
 
-    def find_window(self, title):
+    def find_window(self, title, exe=""):
         return self.window
 
     def window_exists(self, hwnd):
