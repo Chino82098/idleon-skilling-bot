@@ -1,9 +1,8 @@
-import sys
 from pathlib import Path
 
 import pytest
 
-from idleon_bot import xpread
+from idleon_bot import pixelfont, xpread
 from idleon_bot.xpread import Frame
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -20,8 +19,8 @@ def load(name):
 
 @pytest.mark.parametrize("name", SHOTS)
 def test_bar_alone_is_close(name):
-    reading = xpread.read(load(name))
-    assert abs(reading.pct - SHOTS[name][1]) < 1.5 and not reading.exact
+    frame = load(name)
+    assert abs(xpread.bar_percent(frame, xpread.locate(frame)) - SHOTS[name][1]) < 1.5
 
 
 @pytest.mark.parametrize("name", SHOTS)
@@ -41,29 +40,28 @@ def test_no_bar_gives_none():
 
 
 def test_text_must_agree_with_bar():
-    assert xpread.parse_xp("197Q/255Q (77.13%)", 77.2) == (77.13, 255e15)
-    assert xpread.parse_xp("197Q/255Q (17.13%)", 77.2) == (None, 255e15)
-    assert xpread.parse_xp("197Q/855Q (77.13%)", 77.2) == (77.13, None)
+    assert xpread.parse_xp("197Q/255Q(77.13%)", 77.2) == (77.13, 255e15)
+    assert xpread.parse_xp("197Q/255Q(17.13%)", 77.2) == (None, 255e15)
+    assert xpread.parse_xp("197Q/855Q(77.13%)", 77.2) == (77.13, None)
     assert xpread.parse_xp("garbage", 50) == (None, None)
 
 
 def test_parse_level():
-    assert xpread.parse_level("Lv. 274") == 274
-    assert xpread.parse_level("Lv 27 4") == 274
-    assert xpread.parse_level("MINING") is None
+    assert xpread.parse_level("L?274") == 274
+    assert xpread.parse_level("L?.274") == 274
+    assert xpread.parse_level("L?2?4") is None
+    assert xpread.parse_level("L??74") is None
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows OCR")
 @pytest.mark.parametrize("name", SHOTS)
-def test_windows_ocr_reads_level_and_xp(name):
-    from idleon_bot import winocr
+def test_reads_level_and_exact_xp(name):
+    frame = load(name)
+    pic = xpread.locate(frame)
+    r = xpread.read(frame)
+    assert (r.level, r.pct, r.need_xp) == SHOTS[name], (xpread.level_text(frame, pic), xpread.xp_text(frame, pic))
 
-    seen = []
 
-    def ocr(image):
-        seen.append(winocr.recognize(image))
-        return seen[-1]
-
-    reading = xpread.read(load(name), ocr)
-    level, pct, need = SHOTS[name]
-    assert (reading.level, reading.pct, reading.need_xp) == (level, pct, need), seen
+def test_every_shape_reads_as_itself():
+    for char, shape in pixelfont.SHAPES.items():
+        rows = [[v == "#" for v in row for _ in range(2)] for row in shape.split() for _ in range(2)]
+        assert pixelfont.read_line(rows) == char

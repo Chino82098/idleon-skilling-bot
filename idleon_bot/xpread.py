@@ -6,8 +6,8 @@ bar height varies with display scaling, so it is found by trying offsets until
 the HP and MP bar colours line up.
 
 XP % is read twice: from how full the bar is, which is dependable but only good
-to about 1%, and from the "197Q/255Q (77.13%)" text using OCR, which is exact
-but can misread. The text is only trusted when it agrees with the bar.
+to about 1%, and from the "197Q/255Q (77.13%)" text, which is exact but can be
+misread. The text is only trusted when it agrees with the bar.
 """
 
 from __future__ import annotations
@@ -15,6 +15,8 @@ from __future__ import annotations
 import re
 import struct
 from dataclasses import dataclass
+
+from .pixelfont import read_line
 
 ASPECT = 16 / 9
 MAX_TITLE_BAR = 120  # px, enough for a title bar at 300% display scaling
@@ -127,24 +129,24 @@ def bar_percent(frame: Frame, pic: Picture) -> float:
     return min(100.0, 100 * (last + 1 - (pic.x + BAR_LEFT * pic.w)) / (BAR_WIDTH * pic.w))
 
 
-def for_ocr(crop: Frame, max_tint: int = 12, target_height: int = 120, margin: int = 24) -> Frame:
-    """White game text to large black text on white, which OCR handles best."""
-    scale = max(1, round(target_height / max(1, crop.height)))
-    white, black = b"\xff\xff\xff\xff", b"\x00\x00\x00\xff"
-    width = crop.width * scale + 2 * margin
-    side, blank = white * margin, white * width
-    rows = [blank] * margin
-    for y in range(crop.height):
-        line = b"".join((black if _is_text(crop.rgb(x, y), max_tint) else white) * scale for x in range(crop.width))
-        rows += [side + line + side] * scale
-    rows += [blank] * margin
-    return Frame(width, len(rows), b"".join(rows))
+def _mask(crop: Frame, min_brightness: int, max_tint: int) -> list[list[bool]]:
+    def is_text(rgb):
+        return min(rgb) >= min_brightness and max(rgb) - min(rgb) <= max_tint
+
+    return [[is_text(crop.rgb(x, y)) for x in range(crop.width)] for y in range(crop.height)]
 
 
-def _is_text(rgb: tuple[int, int, int], max_tint: int) -> bool:
-    # XP text is plain white and the bar behind it is almost as bright but tinted.
-    # The level text is shaded towards blue, on a dark background, so it allows more tint.
-    return min(rgb) >= 228 and max(rgb) - min(rgb) <= max_tint
+def level_text(frame: Frame, pic: Picture) -> str:
+    # Shaded towards blue, on a dark background.
+    return read_line(_mask(pic.crop(frame, LEVEL_BOX), 200, 60))
+
+
+def xp_text(frame: Frame, pic: Picture) -> str:
+    # Plain white, on a bar that is almost as bright but tinted.
+    mask = _mask(pic.crop(frame, XP_TEXT_BOX), 228, 12)
+    # The strip along the top of the bar passes for white. The text starts below it.
+    top = max((y + 1 for y in range(len(mask) // 2) if mask[y][0]), default=0)
+    return read_line(mask[top:])
 
 
 def _number(text: str) -> float | None:
@@ -155,21 +157,18 @@ def _number(text: str) -> float | None:
 
 
 def parse_level(text: str) -> int | None:
-    m = re.search(r"[vV][.,:]?\s*(\d[\d ]{0,4})\s*$", text.strip())
-    if not m:
-        return None
-    level = int(m.group(1).replace(" ", ""))
-    return level if 1 <= level <= 9999 else None
+    # The "v" has no known shape. Its dot is either joined to it or separate.
+    m = re.fullmatch(r"L\?\.?(\d{1,4})", text)
+    return int(m.group(1)) if m and int(m.group(1)) >= 1 else None
 
 
 def parse_xp(text: str, bar_pct: float) -> tuple[float | None, float | None]:
     """Return (percent, XP needed for the level); each None unless it fits the bar."""
-    t = text.upper().replace(" ", "").replace(",", ".")
     pct = need = None
-    m = re.search(r"\((\d{1,3}\.\d{1,2})", t)
+    m = re.search(r"\((\d{1,3}(?:\.\d{1,2})?)[%?]\)$", text)
     if m and abs(float(m.group(1)) - bar_pct) <= BAR_TEXT_AGREEMENT:
         pct = float(m.group(1))
-    m = re.search(r"([\d.]+[KMBTQ]*)/([\d.]+[KMBTQ]*)", t)
+    m = re.match(r"([\d.]+[A-Z]*)/([\d.]+[A-Z]*)\(", text)
     if m:
         have, whole = _number(m.group(1)), _number(m.group(2))
         known = bar_pct if pct is None else pct
@@ -178,20 +177,12 @@ def parse_xp(text: str, bar_pct: float) -> tuple[float | None, float | None]:
     return pct, need
 
 
-def _drop_highlight(crop: Frame) -> Frame:
-    """Cut off the bright strip along the top of the bar; the text starts below it."""
-    top = max((y + 1 for y in range(crop.height // 2) if _is_text(crop.rgb(0, y), 12)), default=0)
-    return crop.crop(0, top, crop.width, crop.height)
-
-
-def read(frame: Frame, ocr=None) -> Reading | None:
-    """Read the status bar, or None if it isn't visible. ocr is Frame -> str."""
+def read(frame: Frame) -> Reading | None:
+    """Read the status bar, or None if it isn't visible."""
     pic = locate(frame)
     if pic is None:
         return None
     bar = bar_percent(frame, pic)
-    if ocr is None:
-        return Reading(pct=bar)
-    pct, need = parse_xp(ocr(for_ocr(_drop_highlight(pic.crop(frame, XP_TEXT_BOX)))), bar)
-    level = parse_level(ocr(for_ocr(pic.crop(frame, LEVEL_BOX), max_tint=60)))
+    pct, need = parse_xp(xp_text(frame, pic), bar)
+    level = parse_level(level_text(frame, pic))
     return Reading(pct=bar if pct is None else pct, level=level, need_xp=need, exact=pct is not None)

@@ -283,7 +283,7 @@ function showXp(x) {
   $("xp-dot").className = "dot " + dot;
   $("xp-state").textContent = label + (x.measuring_left_s != null ? ` (${fmt(x.measuring_left_s)} left)` : "");
   $("xp-message").textContent = x.message;
-  $("xp-note").textContent = [x.note, x.ocr_error && `Text reading isn't working, so XP is estimated from the bar. (${x.ocr_error})`].filter(Boolean).join(" ");
+  $("xp-note").textContent = x.note || "";
   $("xp-level").textContent = x.level ?? "–";
   $("xp-pct").textContent = x.pct == null ? "–" : x.pct + "%";
   $("xp-gained").textContent = "+" + x.gained_pct.toFixed(1) + "%";

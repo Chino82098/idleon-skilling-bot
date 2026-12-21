@@ -14,7 +14,9 @@ windows cover it, and reads the level and XP % from the bar at the bottom.
   normal XP rate", or that you're no faster than normal.
 - If XP doesn't move for 5 minutes while the bot is on, the card and the browser
   tab show a warning.
-- The game can't be read while it's minimized. **Show what the bot sees** shows
+- The game can't be read while it's minimized, and it may stop running when
+  other windows cover it completely, so leave a strip of it visible. The card
+  tells you when that happens. The Steam launch options below may avoid it. **Show what the bot sees** shows
   the picture it's working from.
 
 ## Using the presser

@@ -1,4 +1,5 @@
 import sys
+import time
 
 import pytest
 
@@ -94,6 +95,9 @@ def test_grab_captures_a_covered_window():
         cover.geometry("500x400+50+50")
         cover.attributes("-topmost", True)
         cover.update()
+        end = time.time() + 1  # let Windows draw both
+        while time.time() < end:
+            red.update()
         frame = capture.grab(winkeys.find_window("capture target 8f3a1c", "python.exe"))
         assert frame.rgb(frame.width // 2, frame.height // 2) == (255, 0, 0)
     finally:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from dataclasses import asdict
 
-from . import capture, winkeys, winocr, xpread
+from . import capture, winkeys, xpread
 from . import settings as settings_mod
 from .presser import Presser
 from .xptracker import XpTracker
@@ -18,7 +18,7 @@ class AppState:
         self.presser = Presser(lambda: self.settings)
         self.hotkey_error: str | None = None
         self._hotkey_stop: threading.Event | None = None
-        self.ocr_error: str | None = None
+        self._last_picture: int | None = None
         self.xp = XpTracker(self._read_xp, self.presser, settings_mod.settings_path().with_name("xp_baseline.json"))
         self._start_hotkey()
         if winkeys.IS_WINDOWS:
@@ -38,23 +38,20 @@ class AppState:
             raise RuntimeError("Windows couldn't take a picture of the game window.")
         return frame
 
-    def _ocr(self, image: xpread.Frame) -> str:
-        try:
-            text = winocr.recognize(image)
-            self.ocr_error = None
-            return text
-        except Exception as exc:  # the bar alone still gives a usable percentage
-            self.ocr_error = str(exc)
-            return ""
-
     def _read_xp(self) -> xpread.Reading:
-        reading = xpread.read(self.grab_game(), self._ocr)
+        frame = self.grab_game()
+        # The game is always animating, so two identical pictures 10 s apart mean it isn't running.
+        picture, previous = hash(frame.data), self._last_picture
+        self._last_picture = picture
+        if picture == previous:
+            raise RuntimeError(
+                "The game has stopped drawing, probably because other windows cover it completely. "
+                "Leave a strip of it visible so it keeps running."
+            )
+        reading = xpread.read(frame)
         if reading is None:
             raise RuntimeError("Can't see the XP bar. Make sure the bar at the bottom of the game is showing.")
         return reading
-
-    def xp_status(self) -> dict:
-        return self.xp.snapshot() | {"ocr_error": self.ocr_error}
 
     def settings_dict(self) -> dict:
         return asdict(self.settings) | {"modes": list(settings_mod.MODES), "hotkeys": list(settings_mod.HOTKEYS)}

@@ -54,7 +54,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/window":
             self._json(self.server.state.window_info())
         elif self.path == "/api/xp":
-            self._json(self.server.state.xp_status())
+            self._json(self.server.state.xp.snapshot())
         elif self.path.split("?")[0] == "/api/xp/picture.bmp":
             try:
                 self._send(200, self.server.state.grab_game().to_bmp(), "image/bmp")
@@ -80,13 +80,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(state.status())
         if self.path == "/api/xp/baseline":
             state.xp.start_baseline()
-            return self._json(state.xp_status())
+            return self._json(state.xp.snapshot())
         if self.path == "/api/xp/baseline/cancel":
             state.xp.cancel_baseline()
-            return self._json(state.xp_status())
+            return self._json(state.xp.snapshot())
         if self.path == "/api/xp/reset":
             state.xp.reset()
-            return self._json(state.xp_status())
+            return self._json(state.xp.snapshot())
         if self.path == "/api/settings":
             try:
                 length = int(self.headers.get("Content-Length") or 0)

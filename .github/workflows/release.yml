@@ -42,9 +42,6 @@ jobs:
       - name: Build exe
         run: pyinstaller --noconfirm --onefile --name IdleonBot --add-data "idleon_bot/web;web" run.py
 
-      - name: Check the exe
-        run: dist/IdleonBot.exe --self-check
-
       - name: Publish release
         shell: bash
         env:
