@@ -1,0 +1,239 @@
+"""Windows-only helpers for finding the game window and sending Ctrl to it.
+
+Three ways to send the key, picked in the dashboard:
+  background       PostMessage WM_KEYDOWN/WM_KEYUP straight to the game window.
+                   You keep using the PC. Some games ignore posted keys.
+  focus_swap       Bring the game to the front for a split second, press Ctrl
+                   with SendInput, then give focus back to whatever you had.
+  foreground_only  Press Ctrl with SendInput only while the game is already the
+                   active window; skip the press otherwise.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import sys
+import time
+
+IS_WINDOWS = sys.platform == "win32"
+
+VK_CONTROL = 0x11
+VK_F1 = 0x70
+WM_KEYDOWN = 0x0100
+WM_KEYUP = 0x0101
+WM_HOTKEY = 0x0312
+INPUT_KEYBOARD = 1
+KEYEVENTF_KEYUP = 0x0002
+SW_RESTORE = 9
+MAPVK_VK_TO_VSC = 0
+
+if IS_WINDOWS:
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    ULONG_PTR = ctypes.c_size_t
+
+    class KEYBDINPUT(ctypes.Structure):
+        _fields_ = [
+            ("wVk", wintypes.WORD),
+            ("wScan", wintypes.WORD),
+            ("dwFlags", wintypes.DWORD),
+            ("time", wintypes.DWORD),
+            ("dwExtraInfo", ULONG_PTR),
+        ]
+
+    class MOUSEINPUT(ctypes.Structure):
+        _fields_ = [
+            ("dx", wintypes.LONG),
+            ("dy", wintypes.LONG),
+            ("mouseData", wintypes.DWORD),
+            ("dwFlags", wintypes.DWORD),
+            ("time", wintypes.DWORD),
+            ("dwExtraInfo", ULONG_PTR),
+        ]
+
+    class _INPUTUNION(ctypes.Union):
+        _fields_ = [("ki", KEYBDINPUT), ("mi", MOUSEINPUT)]
+
+    class INPUT(ctypes.Structure):
+        _anonymous_ = ("u",)
+        _fields_ = [("type", wintypes.DWORD), ("u", _INPUTUNION)]
+
+    WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user32.EnumWindows.argtypes = [WNDENUMPROC, wintypes.LPARAM]
+    user32.EnumChildWindows.argtypes = [wintypes.HWND, WNDENUMPROC, wintypes.LPARAM]
+    user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    user32.IsWindow.argtypes = [wintypes.HWND]
+    user32.IsIconic.argtypes = [wintypes.HWND]
+    user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+    user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+    user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
+    user32.MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
+    user32.RegisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.UINT, wintypes.UINT]
+    user32.UnregisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.PeekMessageW.argtypes = [
+        ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT, wintypes.UINT
+    ]
+    kernel32.GetCurrentThreadId.restype = wintypes.DWORD
+
+
+class NotOnWindows(RuntimeError):
+    pass
+
+
+def _require_windows() -> None:
+    if not IS_WINDOWS:
+        raise NotOnWindows("Sending keys only works on Windows.")
+
+
+def _text(fn, hwnd) -> str:
+    buf = ctypes.create_unicode_buffer(256)
+    fn(hwnd, buf, 256)
+    return buf.value
+
+
+def find_window(title: str) -> int | None:
+    """Return the first visible top-level window whose title matches.
+
+    An exact (case-insensitive) match wins over a partial one, so a browser tab
+    called "IdleOn wiki" isn't picked over the game itself.
+    """
+    _require_windows()
+    want = title.strip().lower()
+    exact: list[int] = []
+    partial: list[int] = []
+
+    @WNDENUMPROC
+    def cb(hwnd, _):
+        if user32.IsWindowVisible(hwnd):
+            t = _text(user32.GetWindowTextW, hwnd).strip().lower()
+            if t == want:
+                exact.append(hwnd)
+            elif want and want in t:
+                partial.append(hwnd)
+        return True
+
+    user32.EnumWindows(cb, 0)
+    hits = exact or partial
+    return hits[0] if hits else None
+
+
+def _input_targets(hwnd: int) -> list[int]:
+    """The window plus any Chromium render child, which is where Electron games read keys."""
+    targets = [hwnd]
+
+    @WNDENUMPROC
+    def cb(child, _):
+        if _text(user32.GetClassNameW, child) == "Chrome_RenderWidgetHostHWND":
+            targets.append(child)
+        return True
+
+    user32.EnumChildWindows(hwnd, cb, 0)
+    return targets
+
+
+def _key_lparam(up: bool) -> int:
+    scan = user32.MapVirtualKeyW(VK_CONTROL, MAPVK_VK_TO_VSC)
+    lp = 1 | (scan << 16)
+    if up:
+        lp |= (1 << 30) | (1 << 31)
+    return lp
+
+
+def post_ctrl(hwnd: int, hold_s: float) -> None:
+    """Background mode: post key messages to the window without focusing it."""
+    _require_windows()
+    targets = _input_targets(hwnd)
+    for t in targets:
+        user32.PostMessageW(t, WM_KEYDOWN, VK_CONTROL, _key_lparam(up=False))
+    time.sleep(hold_s)
+    for t in targets:
+        user32.PostMessageW(t, WM_KEYUP, VK_CONTROL, _key_lparam(up=True))
+
+
+def _send_input_ctrl(up: bool) -> None:
+    inp = INPUT(type=INPUT_KEYBOARD)
+    inp.ki = KEYBDINPUT(wVk=VK_CONTROL, wScan=0, dwFlags=KEYEVENTF_KEYUP if up else 0, time=0, dwExtraInfo=0)
+    user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
+
+
+def send_ctrl(hold_s: float) -> None:
+    """Press Ctrl as if on the real keyboard (goes to the active window)."""
+    _require_windows()
+    _send_input_ctrl(up=False)
+    time.sleep(hold_s)
+    _send_input_ctrl(up=True)
+
+
+def is_foreground(hwnd: int) -> bool:
+    _require_windows()
+    return user32.GetForegroundWindow() == hwnd
+
+
+def _force_foreground(hwnd: int) -> bool:
+    """SetForegroundWindow is often refused for background apps; borrowing the
+    foreground thread's input queue for a moment gets around that."""
+    if user32.IsIconic(hwnd):
+        user32.ShowWindow(hwnd, SW_RESTORE)
+    fg = user32.GetForegroundWindow()
+    fg_thread = user32.GetWindowThreadProcessId(fg, None) if fg else 0
+    me = kernel32.GetCurrentThreadId()
+    attached = bool(fg_thread and fg_thread != me and user32.AttachThreadInput(me, fg_thread, True))
+    try:
+        user32.SetForegroundWindow(hwnd)
+    finally:
+        if attached:
+            user32.AttachThreadInput(me, fg_thread, False)
+    return user32.GetForegroundWindow() == hwnd
+
+
+def focus_swap_ctrl(hwnd: int, hold_s: float) -> bool:
+    """Bring the game forward, press Ctrl, then hand focus back. Returns False if
+    Windows wouldn't let the game come to the front."""
+    _require_windows()
+    previous = user32.GetForegroundWindow()
+    if previous == hwnd:
+        send_ctrl(hold_s)
+        return True
+    if not _force_foreground(hwnd):
+        return False
+    time.sleep(0.03)  # let the game register focus
+    send_ctrl(hold_s)
+    if previous and user32.IsWindow(previous):
+        _force_foreground(previous)
+    return True
+
+
+def window_exists(hwnd: int) -> bool:
+    _require_windows()
+    return bool(user32.IsWindow(hwnd))
+
+
+def hotkey_loop(key_name: str, on_press, stop_event) -> None:
+    """Block on a global hotkey (F1-F12) and call on_press each time it's hit.
+
+    Run in its own thread. Returns soon after stop_event is set."""
+    _require_windows()
+    vk = VK_F1 + int(key_name[1:]) - 1
+    hotkey_id = 1
+    if not user32.RegisterHotKey(None, hotkey_id, 0x4000, vk):  # MOD_NOREPEAT
+        raise OSError(f"{key_name} is already used as a hotkey by another app.")
+    PM_REMOVE = 1
+    msg = wintypes.MSG()
+    try:
+        while not stop_event.is_set():
+            while user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, PM_REMOVE):
+                if msg.message == WM_HOTKEY and msg.wParam == hotkey_id:
+                    on_press()
+            time.sleep(0.05)
+    finally:
+        user32.UnregisterHotKey(None, hotkey_id)

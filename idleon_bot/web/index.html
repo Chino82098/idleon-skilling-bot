@@ -17,6 +17,21 @@
   #update { display:none; border-color:var(--accent); }
   button { background:var(--accent); color:#0d1020; border:0; border-radius:6px; padding:8px 14px; font-weight:600; cursor:pointer; }
   button:disabled { opacity:.5; cursor:default; }
+  button.stop { background:#ff7a7a; }
+  .row { display:grid; grid-template-columns: 150px 1fr 90px; align-items:center; gap:12px; margin:10px 0; }
+  .row label { color:var(--muted); }
+  input[type=range] { width:100%; }
+  input[type=number], input[type=text], select { width:100%; background:#14161b; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; }
+  .status { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:8px; }
+  .dot { width:10px; height:10px; border-radius:50%; background:#666; display:inline-block; }
+  .dot.on { background:var(--ok); box-shadow:0 0 8px var(--ok); }
+  .stats { display:flex; gap:24px; margin:8px 0 4px; }
+  .stat b { display:block; font-size:20px; font-variant-numeric: tabular-nums; }
+  .stat span { color:var(--muted); font-size:12px; }
+  .hint { font-size:13px; color:var(--muted); margin:4px 0 0; }
+  .warn { color:#ffcf6b; }
+  details { margin-top:10px; }
+  #events { font:12px/1.6 ui-monospace, Consolas, monospace; color:var(--muted); margin:6px 0 0; padding:0; list-style:none; max-height:160px; overflow:auto; }
 </style>
 </head>
 <body>
@@ -33,7 +48,51 @@
 
   <section class="card">
     <h2>Key presser</h2>
-    <p class="muted">Coming in step 2: Ctrl interval, randomness, timer and start/stop.</p>
+    <div class="status">
+      <span class="dot" id="dot"></span>
+      <strong id="state">Stopped</strong>
+      <span class="muted" id="message"></span>
+      <span style="flex:1"></span>
+      <button id="toggle">Start</button>
+    </div>
+    <p class="hint">Hotkey: <b id="hk">F8</b> starts and stops from anywhere. <span class="warn" id="hk-err"></span></p>
+    <div class="stats">
+      <div class="stat"><b id="presses">0</b><span>presses</span></div>
+      <div class="stat"><b id="elapsed">0:00</b><span>running</span></div>
+      <div class="stat"><b id="remaining">–</b><span>timer left</span></div>
+      <div class="stat"><b id="skipped">0</b><span>skipped</span></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Settings</h2>
+    <div class="row"><label for="interval_ms">Press every</label>
+      <input type="range" id="interval_ms" min="100" max="10000" step="50">
+      <span><span id="interval_ms_v"></span> ms</span></div>
+    <div class="row"><label for="jitter_pct">Randomness</label>
+      <input type="range" id="jitter_pct" min="0" max="50" step="1">
+      <span>± <span id="jitter_pct_v"></span>%</span></div>
+    <div class="row"><label for="hold_max_ms">Key hold</label>
+      <input type="range" id="hold_max_ms" min="20" max="300" step="5">
+      <span><span id="hold_min_ms_v"></span>–<span id="hold_max_ms_v"></span> ms</span></div>
+    <div class="row"><label for="timer_minutes">Stop after</label>
+      <input type="number" id="timer_minutes" min="0" max="1440" step="5">
+      <span>min (0 = never)</span></div>
+    <div class="row"><label for="mode">Send mode</label>
+      <select id="mode">
+        <option value="background">Background (keep using your PC)</option>
+        <option value="focus_swap">Quick focus swap</option>
+        <option value="foreground_only">Only when game is in front</option>
+      </select><span></span></div>
+    <p class="hint" id="mode-hint"></p>
+    <div class="row"><label for="hotkey">Start/stop hotkey</label>
+      <select id="hotkey"></select><span></span></div>
+    <div class="row"><label for="window_title">Game window title</label>
+      <input type="text" id="window_title"><span></span></div>
+    <details>
+      <summary class="muted">Activity log</summary>
+      <ul id="events"></ul>
+    </details>
   </section>
 
   <section class="card">
@@ -93,7 +152,74 @@ $("update-btn").onclick = async () => {
   }
 };
 
+// ---- presser + settings ------------------------------------------------
+const MODE_HINTS = {
+  background: "Sends Ctrl straight to the game window, so you can keep working. Some games ignore this; if your XP doesn't move, try another mode.",
+  focus_swap: "Brings the game forward for a split second each press, then gives focus back. Works more often, but can interrupt typing.",
+  foreground_only: "Presses only while the game is the active window, and pauses when you switch away.",
+};
+const fmt = (s) => { s = Math.max(0, s|0); const h = (s/3600)|0, m = ((s%3600)/60)|0, x = s%60;
+  return (h ? h + ":" + String(m).padStart(2,"0") : m) + ":" + String(x).padStart(2,"0"); };
+
+let saveTimer = null;
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveSettings, 300);
+}
+async function saveSettings() {
+  const hold = +$("hold_max_ms").value;
+  const body = {
+    interval_ms: +$("interval_ms").value,
+    jitter_pct: +$("jitter_pct").value,
+    hold_min_ms: Math.max(10, Math.round(hold * 0.5)),
+    hold_max_ms: hold,
+    timer_minutes: +$("timer_minutes").value || 0,
+    mode: $("mode").value,
+    hotkey: $("hotkey").value,
+    window_title: $("window_title").value,
+  };
+  showSettings(await getJSON("/api/settings", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) }));
+}
+function showSettings(s) {
+  if (!$("hotkey").options.length)
+    $("hotkey").innerHTML = s.hotkeys.map((k) => `<option>${k}</option>`).join("");
+  for (const k of ["interval_ms", "jitter_pct", "hold_max_ms", "timer_minutes", "mode", "hotkey", "window_title"])
+    if (document.activeElement !== $(k)) $(k).value = s[k];
+  for (const k of ["interval_ms", "jitter_pct", "hold_min_ms", "hold_max_ms"]) $(k + "_v").textContent = s[k];
+  $("mode-hint").textContent = MODE_HINTS[s.mode];
+  $("hk").textContent = s.hotkey;
+}
+for (const k of ["interval_ms", "jitter_pct", "hold_max_ms"])
+  $(k).addEventListener("input", () => { $(k + "_v").textContent = $(k).value; scheduleSave(); });
+for (const k of ["timer_minutes", "mode", "hotkey", "window_title"])
+  $(k).addEventListener("change", scheduleSave);
+
+let running = false;
+function showPresser(p) {
+  running = p.running;
+  $("dot").className = "dot" + (p.running ? " on" : "");
+  $("state").textContent = p.running ? "Running" : "Stopped";
+  $("message").textContent = p.message === "Running" || p.message === "Stopped" ? "" : p.message;
+  $("toggle").textContent = p.running ? "Stop" : "Start";
+  $("toggle").className = p.running ? "stop" : "";
+  $("presses").textContent = p.presses;
+  $("skipped").textContent = p.skipped;
+  $("elapsed").textContent = fmt(p.elapsed_s);
+  $("remaining").textContent = p.remaining_s == null ? "–" : fmt(p.remaining_s);
+  $("hk-err").textContent = p.hotkey_error || "";
+  $("events").innerHTML = p.events.map((e) => `<li>${e.replace(/</g, "&lt;")}</li>`).join("");
+}
+$("toggle").onclick = async () => {
+  showPresser(await getJSON(running ? "/api/presser/stop" : "/api/presser/start", { method: "POST" }));
+};
+async function poll() {
+  try { showPresser(await getJSON("/api/presser")); } catch (_) {}
+}
+
 loadStatus().then(checkUpdate);
+getJSON("/api/settings").then(showSettings);
+poll();
+setInterval(poll, 1000);
 </script>
 </body>
 </html>
