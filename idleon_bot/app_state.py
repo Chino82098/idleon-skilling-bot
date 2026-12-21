@@ -25,10 +25,18 @@ class AppState:
     def window_info(self) -> dict:
         if not winkeys.IS_WINDOWS:
             return {"found": False, "error": "Not running on Windows."}
-        hwnd = winkeys.find_window(self.settings.window_title)
+        hwnd = winkeys.find_window(self.settings.window_title, self.settings.window_exe)
         if hwnd is None:
-            return {"found": False, "error": f'No window called "{self.settings.window_title}".'}
+            return {"found": False, "error": f'No game window called "{self.settings.window_title}". Pick it from the list below.'}
         return {"found": True} | winkeys.window_info(hwnd)
+
+    def list_windows(self) -> list[dict]:
+        if not winkeys.IS_WINDOWS:
+            return []
+        return [
+            {"title": w["title"], "exe": winkeys._exe_name(w["exe"]), "likely_not_game": winkeys.is_not_game(w)}
+            for w in winkeys.list_windows()
+        ]
 
     def update_settings(self, data: dict) -> dict:
         with self._lock:

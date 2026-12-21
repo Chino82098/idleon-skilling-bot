@@ -53,6 +53,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(self.server.state.settings_dict())
         elif self.path == "/api/window":
             self._json(self.server.state.window_info())
+        elif self.path == "/api/windows":
+            self._json(self.server.state.list_windows())
         else:
             self._json({"error": "not found"}, 404)
 

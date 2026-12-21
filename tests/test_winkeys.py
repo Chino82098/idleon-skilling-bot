@@ -38,3 +38,39 @@ def test_window_info_on_desktop_window():
     hwnd = ctypes.windll.user32.GetDesktopWindow()
     info = winkeys.window_info(hwnd)
     assert info["class"] and isinstance(info["children"], list)
+
+
+def _w(title, exe, cls="Chrome_WidgetWin_1"):
+    return {"hwnd": hash((title, exe)), "title": title, "class": cls, "exe": "C:\\x\\" + exe}
+
+
+# The bot's own console sits in front and its title contains "IdleOn" too.
+DESKTOP = [
+    _w(r"C:\Users\me\Documents\IdleonBot\IdleonBot.exe", "WindowsTerminal.exe", "CASCADIA_HOSTING_WINDOW_CLASS"),
+    _w("IdleonBot - Google Chrome", "chrome.exe"),
+    _w("Legends of IdleOn", "LegendsOfIdleon.exe"),
+]
+
+
+def test_pick_window_skips_console_and_browser():
+    assert winkeys.pick_window(DESKTOP, "IdleOn")["exe"].endswith("LegendsOfIdleon.exe")
+
+
+def test_pick_window_prefers_exact_title():
+    wins = [_w("IdleOn helper", "helper.exe"), _w("IdleOn", "game.exe")]
+    assert winkeys.pick_window(wins, "IdleOn")["exe"].endswith("game.exe")
+
+
+def test_pick_window_uses_picked_program_first():
+    wins = DESKTOP + [_w("Something else", "other.exe")]
+    assert winkeys.pick_window(wins, "Something else", "LegendsOfIdleon.exe")["title"] == "Legends of IdleOn"
+
+
+def test_pick_window_none_when_only_non_game_windows():
+    assert winkeys.pick_window(DESKTOP[:2], "IdleOn") is None
+
+
+@windows_only
+def test_list_windows_returns_titled_windows():
+    for w in winkeys.list_windows():
+        assert w["title"].strip() and "exe" in w and "class" in w

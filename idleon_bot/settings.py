@@ -22,6 +22,7 @@ class Settings:
     bg_method: str = "fake_focus"  # how background mode delivers the key, see winkeys.post_ctrl
     focus_delay_ms: int = 150      # focus swap: wait after focusing the game and after pressing
     window_title: str = "IdleOn"   # matched case-insensitively against window titles
+    window_exe: str = ""           # program file name of the window picked on the dashboard, if any
     hotkey: str = "F8"             # global start/stop key
 
     def validated(self) -> "Settings":
@@ -36,7 +37,8 @@ class Settings:
         if s.bg_method not in BG_METHODS:
             s.bg_method = "fake_focus"
         s.focus_delay_ms = max(0, min(int(s.focus_delay_ms), 2000))
-        s.window_title = (str(s.window_title).strip() or "IdleOn")[:100]
+        s.window_title = (str(s.window_title).strip() or "IdleOn")[:200]
+        s.window_exe = str(s.window_exe).strip()[:100]
         s.hotkey = str(s.hotkey).upper() if str(s.hotkey).upper() in HOTKEYS else "F8"
         return s
 
