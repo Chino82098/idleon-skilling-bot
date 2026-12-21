@@ -92,6 +92,7 @@ def test_grab_captures_a_covered_window():
         red.geometry("300x200+100+100")
         red.update()
         cover = tkinter.Toplevel(red, bg="#0000ff")
+        cover.title("cover")  # it would otherwise share the target's title
         cover.geometry("500x400+50+50")
         cover.attributes("-topmost", True)
         cover.update()
