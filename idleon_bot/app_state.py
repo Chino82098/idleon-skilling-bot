@@ -5,9 +5,10 @@ from __future__ import annotations
 import threading
 from dataclasses import asdict
 
+from . import capture, winkeys, xpread
 from . import settings as settings_mod
-from . import winkeys
 from .presser import Presser
+from .xptracker import XpTracker
 
 
 class AppState:
@@ -17,7 +18,40 @@ class AppState:
         self.presser = Presser(lambda: self.settings)
         self.hotkey_error: str | None = None
         self._hotkey_stop: threading.Event | None = None
+        self._last_picture: int | None = None
+        self.xp = XpTracker(self._read_xp, self.presser, settings_mod.settings_path().with_name("xp_baseline.json"))
         self._start_hotkey()
+        if winkeys.IS_WINDOWS:
+            threading.Thread(target=self.xp.run_forever, name="xp", daemon=True).start()
+
+    # ---- reading the game ---------------------------------------------
+    def grab_game(self) -> xpread.Frame:
+        if not winkeys.IS_WINDOWS:
+            raise RuntimeError("Reading the game only works on Windows.")
+        hwnd = winkeys.find_window(self.settings.window_title, self.settings.window_exe)
+        if hwnd is None:
+            raise RuntimeError("Can't find the game window. Pick it below.")
+        if capture.is_minimized(hwnd):
+            raise RuntimeError("The game is minimized, so XP can't be read. Restore it; it can sit behind other windows.")
+        frame = capture.grab(hwnd)
+        if frame is None:
+            raise RuntimeError("Windows couldn't take a picture of the game window.")
+        return frame
+
+    def _read_xp(self) -> xpread.Reading:
+        frame = self.grab_game()
+        # The game is always animating, so two identical pictures 10 s apart mean it isn't running.
+        picture, previous = hash(frame.data), self._last_picture
+        self._last_picture = picture
+        if picture == previous:
+            raise RuntimeError(
+                "The game has stopped drawing, probably because other windows cover it completely. "
+                "Leave a strip of it visible so it keeps running."
+            )
+        reading = xpread.read(frame)
+        if reading is None:
+            raise RuntimeError("Can't see the XP bar. Make sure the bar at the bottom of the game is showing.")
+        return reading
 
     def settings_dict(self) -> dict:
         return asdict(self.settings) | {"modes": list(settings_mod.MODES), "hotkeys": list(settings_mod.HOTKEYS)}

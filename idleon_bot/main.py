@@ -7,13 +7,14 @@ import sys
 import threading
 import webbrowser
 
-from . import updater
+from . import capture, updater
 from .server import HOST, PORT, make_server
 from .version import __version__
 
 
 def main() -> None:
     after_update = "--after-update" in sys.argv
+    capture.enable_dpi_awareness()
     threading.Thread(target=updater.cleanup_old_exe, daemon=True).start()
 
     try:

@@ -3,8 +3,21 @@
 A small Windows app that replaces a mouse macro for IdleOn skilling. It presses
 Ctrl in the game on a timer and shows a dashboard in your browser.
 
-**Status:** steps 1 and 2 of 4 (auto-update and the Ctrl presser). XP tracking
-is coming next.
+## XP tracker
+
+Every 10 seconds the app takes a picture of the game window, even when other
+windows cover it, and reads the level and XP % from the bar at the bottom.
+
+- **Measure normal rate** pauses the bot for 5 minutes to see how fast you gain
+  XP without it, then starts it again. The result is remembered.
+- After that the card says whether the bot is working, for example "3.1x your
+  normal XP rate", or that you're no faster than normal.
+- If XP doesn't move for 5 minutes while the bot is on, the card and the browser
+  tab show a warning.
+- The game can't be read while it's minimized, and it may stop running when
+  other windows cover it completely, so leave a strip of it visible. The card
+  tells you when that happens. The Steam launch options below may avoid it. **Show what the bot sees** shows
+  the picture it's working from.
 
 ## Using the presser
 

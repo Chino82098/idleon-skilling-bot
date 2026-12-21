@@ -1,4 +1,5 @@
 import sys
+import time
 
 import pytest
 
@@ -48,6 +49,7 @@ def _w(title, exe, cls="Chrome_WidgetWin_1"):
 DESKTOP = [
     _w(r"C:\Users\me\Documents\IdleonBot\IdleonBot.exe", "WindowsTerminal.exe", "CASCADIA_HOSTING_WINDOW_CLASS"),
     _w("IdleonBot - Google Chrome", "chrome.exe"),
+    _w("Idleon Skilling Bot — Claude", "claude.exe"),
     _w("Legends of IdleOn", "LegendsOfIdleon.exe"),
 ]
 
@@ -67,10 +69,37 @@ def test_pick_window_uses_picked_program_first():
 
 
 def test_pick_window_none_when_only_non_game_windows():
-    assert winkeys.pick_window(DESKTOP[:2], "IdleOn") is None
+    assert winkeys.pick_window(DESKTOP[:3], "IdleOn") is None
 
 
 @windows_only
 def test_list_windows_returns_titled_windows():
     for w in winkeys.list_windows():
         assert w["title"].strip() and "exe" in w and "class" in w
+
+
+@windows_only
+def test_grab_captures_a_covered_window():
+    import tkinter
+
+    from idleon_bot import capture
+
+    capture.enable_dpi_awareness()
+    red, cover = tkinter.Tk(), None
+    try:
+        red.title("capture target 8f3a1c")
+        red.configure(bg="#ff0000")
+        red.geometry("300x200+100+100")
+        red.update()
+        cover = tkinter.Toplevel(red, bg="#0000ff")
+        cover.title("cover")  # it would otherwise share the target's title
+        cover.geometry("500x400+50+50")
+        cover.attributes("-topmost", True)
+        cover.update()
+        end = time.time() + 1  # let Windows draw both
+        while time.time() < end:
+            red.update()
+        frame = capture.grab(winkeys.find_window("capture target 8f3a1c", "python.exe"))
+        assert frame.rgb(frame.width // 2, frame.height // 2) == (255, 0, 0)
+    finally:
+        red.destroy()
