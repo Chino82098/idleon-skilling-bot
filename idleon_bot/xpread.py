@@ -138,7 +138,7 @@ def _mask(crop: Frame, min_brightness: int, max_tint: int) -> list[list[bool]]:
 
 def level_text(frame: Frame, pic: Picture) -> str:
     # Shaded towards blue, on a dark background.
-    return read_line(_mask(pic.crop(frame, LEVEL_BOX), 200, 60))
+    return read_line(_mask(pic.crop(frame, LEVEL_BOX), 165, 60))
 
 
 def xp_text(frame: Frame, pic: Picture) -> str:
@@ -157,8 +157,9 @@ def _number(text: str) -> float | None:
 
 
 def parse_level(text: str) -> int | None:
-    # The "v" has no known shape. Its dot is either joined to it or separate.
-    m = re.fullmatch(r"L\?\.?(\d{1,4})", text)
+    # "Lv" often runs together into one unknown character. Any other unknown
+    # character could be a digit, so then the level isn't trusted.
+    m = re.fullmatch(r"(?:\?|L[v?])\.?(\d{1,4})", text)
     return int(m.group(1)) if m and int(m.group(1)) >= 1 else None
 
 
