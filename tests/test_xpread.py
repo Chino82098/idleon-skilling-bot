@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -7,7 +8,7 @@ from idleon_bot.xpread import Frame
 
 FIXTURES = Path(__file__).parent / "fixtures"
 # Real screenshots, blacked out except for the bars and the level.
-SHOTS = {"full": (274, 77.13, 255e15), "split": (277, 83.18, 341e15)}
+SHOTS = {"full": (274, 77.13, 255e15), "split": (277, 83.18, 341e15), "split2": (307, 85.31, 6e18)}
 
 
 def load(name):
@@ -51,6 +52,8 @@ def test_parse_level():
     assert xpread.parse_level("L?.274") == 274
     assert xpread.parse_level("L?2?4") is None
     assert xpread.parse_level("L??74") is None
+    assert xpread.parse_level("?274") == 274
+    assert xpread.parse_level("??74") is None
 
 
 @pytest.mark.parametrize("name", SHOTS)
@@ -65,3 +68,35 @@ def test_every_shape_reads_as_itself():
     for char, shape in pixelfont.SHAPES.items():
         rows = [[v == "#" for v in row for _ in range(2)] for row in shape.split() for _ in range(2)]
         assert pixelfont.read_line(rows) == char
+
+
+def test_live_lines():
+    """Text captured from the running game: every digit, at both pixel alignments."""
+    last = 0
+    for line in json.loads((FIXTURES / "live_lines.json").read_text()):
+        text = pixelfont.read_line([[c == "#" for c in row] for row in line["rows"]])
+        assert text == line["text"]
+        pct, need = xpread.parse_xp(text, float(line["text"].split("(")[1][:5]))
+        assert need == 6e18 and pct > last
+        last = pct
+
+
+def test_live_level_308():
+    rows = """
+    ###..........................#######......#######.......#######.
+    ###........................##########....##########...##########
+    ###........................###....###....###....###...###....###
+    ###........................###.....##....##.....###...###.....##
+    ###......###.....##................##....##.....###...###.....##
+    ###......###.....##...............##.....##.....###....##....##.
+    ###......###.....##.............####.....##.....###.....#######.
+    ###......###...####.............####.....##.....###.....#######.
+    ###......###...###................##.....##.....###....##....##.
+    ###......###...###.................##....##.....###...###.....##
+    ###......#########.........###.....##....##.....###...###.....##
+    ###.......#######..........###....###....###....###...###....###
+    #########..####...###......##########....##########...##########
+    .#######...###.....#.........######........######.......######..
+    """.split()
+    text = pixelfont.read_line([[c == "#" for c in row] for row in rows])
+    assert xpread.parse_level(text) == 308, text
