@@ -1,4 +1,4 @@
-"""User settings, saved as JSON in %APPDATA%\\IdleonBot\\settings.json."""
+"""User settings, saved as JSON in %APPDATA%\\IdleonSkilling\\settings.json."""
 
 from __future__ import annotations
 
@@ -51,9 +51,25 @@ class Settings:
 HOTKEYS = tuple(f"F{i}" for i in range(1, 13))
 
 
+def _folders() -> tuple[Path, Path]:
+    """The settings folder, and the one used up to v1.0.6 when the app was called IdleonBot."""
+    base = Path(os.environ.get("APPDATA") or Path.home())
+    return base / "IdleonSkilling", base / "IdleonBot"
+
+
+def migrate_old_folder() -> None:
+    """Carry settings and the measured normal XP rate over from the old folder."""
+    new, old = _folders()
+    if old.is_dir() and not new.exists():
+        try:
+            old.rename(new)
+        except OSError:
+            pass  # settings_path keeps using the old folder; retried on next start
+
+
 def settings_path() -> Path:
-    base = os.environ.get("APPDATA") or str(Path.home())
-    return Path(base) / "IdleonBot" / "settings.json"
+    new, old = _folders()
+    return (old if old.is_dir() and not new.exists() else new) / "settings.json"
 
 
 def load(path: Path | None = None) -> Settings:

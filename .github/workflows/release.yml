@@ -1,6 +1,6 @@
 name: Build and release
 
-# Every merge to main builds IdleonBot.exe and publishes it as a new release.
+# Every merge to main builds IdleonSkilling.exe and publishes it as a new release.
 # The app checks the latest release on startup and offers a one-click update.
 on:
   push:
@@ -40,13 +40,15 @@ jobs:
           echo "__version__ = \"$VERSION\"" > idleon_bot/version.py
 
       - name: Build exe
-        run: pyinstaller --noconfirm --onefile --name IdleonBot --add-data "idleon_bot/web;web" run.py
+        run: pyinstaller --noconfirm --onefile --name IdleonSkilling --add-data "idleon_bot/web;web" run.py
 
       - name: Publish release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$VERSION" dist/IdleonBot.exe \
-            --title "IdleonBot v$VERSION" \
+          # Versions up to v1.0.6 only update from a file called IdleonBot.exe.
+          cp dist/IdleonSkilling.exe dist/IdleonBot.exe
+          gh release create "v$VERSION" dist/IdleonSkilling.exe dist/IdleonBot.exe \
+            --title "IdleonSkilling v$VERSION" \
             --notes "$(git log -1 --pretty=%B)"
