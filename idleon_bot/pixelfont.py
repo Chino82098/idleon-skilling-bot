@@ -7,9 +7,9 @@ game, except the large 0, which is drawn to match.
 
 from __future__ import annotations
 
-COLS, ROWS = 8, 10
-MAX_DIFFERENCE = 0.2  # share of the shape allowed to differ
-MIN_MARGIN = 0.03  # how much better the best match must be than the second best
+COLS, ROWS = 6, 8  # characters are averaged down to this before comparing
+MAX_DIFFERENCE = 0.12  # mean squared difference allowed for the best match
+MIN_RATIO = 1.3  # the second best character must be this many times further away
 
 SHAPES = {
     "0": ".######. ######## ##....## ##....## ##....## ##....## ##....## ##....## ######## .######.",
@@ -31,7 +31,8 @@ SHAPES = {
     "L": "##...... ##...... ##...... ##...... ##...... ##...... ##...... ##...... ##...... ########",
 }
 # The same characters captured from the live game in a small window, at their real
-# size, where a few pixels more or less change the shape. "v" is from the "Lv." label.
+# size, where a few pixels more or less change the shape. All are from the XP
+# text. The level text is a little bigger and matches these too.
 SMALL = {
     "%": [
         "##...#/.....#/....##/...##./...#../..#.../.##.../###.../##..../##...#",
@@ -50,7 +51,6 @@ SMALL = {
         "...#/...#/..##/.##./.##./.##./.##./##../#.../#...",
     ],
     "0": [
-        ".#######../#########./##.....###/##.....###/##.....###/##.....###/##.....###/##.....###/##.....###/##.....###/##.....###/##.....###/#########.",
         ".#####./##...##/#.....#/#.....#/#.....#/#.....#/#.....#/#.....#/##...##/.#####.",
     ],
     "1": [
@@ -62,7 +62,6 @@ SMALL = {
         ".######./###..###/##....##/......##/.....##./....##../...##.../..###.../.#####../########",
     ],
     "3": [
-        "..#######./.#########/###.....##/.#......##/........##/........#./.....####./.....####./........#./........##/.#......##/###.....##/.#########",
         ".######./###..###/##....##/......##/...#####/...#####/......##/##....##/###..###/.######.",
         ".#####./##...##/#.....#/.....##/...####/...####/.....##/#.....#/##...##/.#####.",
     ],
@@ -79,7 +78,6 @@ SMALL = {
         ".######./###....#/##....../##....../######../#######./##....##/##....##/###..###/.######.",
     ],
     "7": [
-        "##########/##########/........##/........##/.......###/......###./.....###../.....##.../.....##.../...####.../...###..../...###..../....#.....",
         "########/.....###/......##/......##/.....##./.....#../....##../...###../...##.../...##...",
         "#######/.....##/......#/.....##/....###/....##./....##./...##../...#.../...#...",
     ],
@@ -91,23 +89,15 @@ SMALL = {
         ".######./###..###/##....##/##....##/.#######/..######/......##/......##/#....###/.######.",
         ".#####./##...##/#.....#/##...##/#######/.######/.....##/......#/#....##/.#####.",
     ],
-    "L": [
-        "###...../###...../###...../###...../###...../###...../###...../###...../###...../###...../###...../###...../.#######",
-    ],
     "Q": [
         ".#######./##....###/#......##/#......##/#......##/#.....###/#...####./#...###../##.#####./.####..##",
         ".#######./###....##/##......#/##......#/##......#/##.....##/##...###./##...###./###.#####/.####..##",
     ],
-    "v": [
-        ".#......##./###.....##./###.....##./###....###./###...###../###...###../#########../..#####..../..####....#",
-    ],
 }
-# The 2 as it comes out in the level text of a large window.
-LEVEL_2 = ".######. ######## ##....## .....### ....###. ...###.. ..##.... .###.... ###..... ########"
 
 
 def _shrink(rows: list[list[bool]]) -> list[float]:
-    """Average a character down (or up) to COLS x ROWS."""
+    """Average a character to COLS x ROWS."""
 
     def spans(size, cells):
         for i in range(cells):
@@ -127,7 +117,7 @@ def _bitmap(text: str) -> list[list[bool]]:
     return [[c == "#" for c in row] for row in text.replace("/", " ").split()]
 
 
-_TEMPLATES = [(c, _shrink(_bitmap(s))) for c, s in [*SHAPES.items(), ("2", LEVEL_2)]] + [
+_TEMPLATES = [(c, _shrink(_bitmap(s))) for c, s in SHAPES.items()] + [
     (c, _shrink(_bitmap(s))) for c, samples in SMALL.items() for s in samples
 ]
 
@@ -137,10 +127,12 @@ def _classify(rows: list[list[bool]], line_height: int) -> str:
     if height <= line_height * 0.35:
         return "."
     shape = _shrink(rows)
-    scores = sorted((sum(abs(a - b) for a, b in zip(shape, t)) / len(shape), c) for c, t in _TEMPLATES)
-    best, char = scores[0]
-    second = next(score for score, c in scores if c != char)
-    if best > MAX_DIFFERENCE or second - best < MIN_MARGIN:
+    scores: dict[str, float] = {}
+    for c, template in _TEMPLATES:
+        score = sum((a - b) ** 2 for a, b in zip(shape, template)) / len(shape)
+        scores[c] = min(score, scores.get(c, score))
+    char, second = sorted(scores, key=scores.get)[:2]
+    if scores[char] > MAX_DIFFERENCE or scores[second] < scores[char] * MIN_RATIO:
         return "?"
     if width > height * 1.2:  # two characters run together
         return "?"
