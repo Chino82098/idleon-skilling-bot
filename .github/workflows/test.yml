@@ -16,7 +16,8 @@ jobs:
 
   update-e2e:
     # Builds an "old" and a "new" exe and checks the in-app Update replaces the
-    # running exe in place and restarts on the new version.
+    # running exe in place and restarts on the new version. Also updates the real
+    # v1.0.6 release, the last one called IdleonBot.
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,9 +31,14 @@ jobs:
           for v in old:1.0.0 new:9.9.9; do
             name=${v%%:*}; ver=${v##*:}
             echo "__version__ = \"$ver\"" > idleon_bot/version.py
-            pyinstaller --noconfirm --onefile --name IdleonBot --distpath "dist/$name" --workpath "build/$name" --add-data "idleon_bot/web;web" run.py
+            pyinstaller --noconfirm --onefile --name IdleonSkilling --distpath "dist/$name" --workpath "build/$name" --add-data "idleon_bot/web;web" run.py
           done
           git checkout idleon_bot/version.py
+      - name: Download the last IdleonBot release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v1.0.6 --pattern IdleonBot.exe --dir dist/legacy
       - name: Update end to end
-        timeout-minutes: 5
+        timeout-minutes: 8
         run: python scripts/e2e_update_test.py

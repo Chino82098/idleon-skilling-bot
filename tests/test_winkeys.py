@@ -49,6 +49,7 @@ def _w(title, exe, cls="Chrome_WidgetWin_1"):
 DESKTOP = [
     _w(r"C:\Users\me\Documents\IdleonBot\IdleonBot.exe", "WindowsTerminal.exe", "CASCADIA_HOSTING_WINDOW_CLASS"),
     _w("IdleonBot - Google Chrome", "chrome.exe"),
+    _w("IdleonSkilling", "IdleonSkilling.exe"),
     _w("Idleon Skilling Bot — Claude", "claude.exe"),
     _w("Legends of IdleOn", "LegendsOfIdleon.exe"),
 ]
@@ -69,7 +70,7 @@ def test_pick_window_uses_picked_program_first():
 
 
 def test_pick_window_none_when_only_non_game_windows():
-    assert winkeys.pick_window(DESKTOP[:3], "IdleOn") is None
+    assert winkeys.pick_window(DESKTOP[:-1], "IdleOn") is None
 
 
 @windows_only

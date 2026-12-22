@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>IdleonBot</title>
+<title>IdleonSkilling</title>
 <style>
   :root { color-scheme: dark; --bg:#16181d; --card:#1f232b; --line:#2e333d; --text:#e6e8ec; --muted:#9aa1ad; --accent:#7c9cff; --ok:#5fd38d; }
   * { box-sizing: border-box; }
@@ -38,7 +38,7 @@
 </head>
 <body>
 <header>
-  <h1>IdleonBot</h1>
+  <h1>IdleonSkilling</h1>
   <span class="muted" id="version">…</span>
 </header>
 <main>
@@ -178,7 +178,7 @@ async function waitForRestart(oldVersion) {
       if (s.version !== oldVersion) return location.reload();
     } catch (_) { /* server restarting */ }
   }
-  $("update-note").textContent = "The new version didn't start. Open IdleonBot.exe again.";
+  $("update-note").textContent = "The new version didn't start. Open IdleonSkilling.exe again.";
 }
 
 $("update-btn").onclick = async () => {
@@ -291,7 +291,7 @@ function showXp(x) {
   $("xp-rate").textContent = rateText(x.rate);
   $("xp-base").textContent = rateText(x.baseline);
   $("xp-measure").textContent = measuring ? "Cancel measuring" : "Measure normal rate";
-  document.title = (x.state === "stalled" || x.state === "no_boost" ? "⚠ " : "") + "IdleonBot";
+  document.title = (x.state === "stalled" || x.state === "no_boost" ? "⚠ " : "") + "IdleonSkilling";
 }
 const xpPost = async (path) => showXp(await getJSON(path, { method: "POST" }));
 $("xp-measure").onclick = () => xpPost(measuring ? "/api/xp/baseline/cancel" : "/api/xp/baseline");

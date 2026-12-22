@@ -1,4 +1,4 @@
-# IdleonBot
+# IdleonSkilling
 
 A small Windows app that replaces a mouse macro for IdleOn skilling. It presses
 Ctrl in the game on a timer and shows a dashboard in your browser.
@@ -52,12 +52,12 @@ that helps, you can also try adding this to IdleOn's Steam launch options
 The **Game window check** card on the dashboard shows the window's class and
 program, which helps debug input problems.
 
-Settings are saved in `%APPDATA%\IdleonBot\settings.json`.
+Settings are saved in `%APPDATA%\IdleonSkilling\settings.json`.
 
 ## Install
 
-1. Download `IdleonBot.exe` from the [latest release](https://github.com/Chino82098/idleon-skilling-bot/releases/latest).
-2. Put it in its own folder, for example `Documents\IdleonBot`.
+1. Download `IdleonSkilling.exe` from the [latest release](https://github.com/Chino82098/idleon-skilling-bot/releases/latest).
+2. Put it in its own folder, for example `Documents\IdleonSkilling`.
 3. Double-click it. A console window opens and the dashboard opens in your browser
    at http://127.0.0.1:8765. Close the console window to stop the bot.
 
@@ -66,10 +66,15 @@ Click **More info → Run anyway**.
 
 ## Updating
 
-Every merge to `main` builds a new `IdleonBot.exe` and publishes it as a GitHub
+Every merge to `main` builds a new `IdleonSkilling.exe` and publishes it as a GitHub
 release (see `.github/workflows/release.yml`). When you open the app it checks for
 a newer release and shows an **Update now** button. Clicking it downloads the new
 exe, swaps it in and restarts; the dashboard tab reloads by itself.
+
+Copies from before the rename (IdleonBot, v1.0.6 and earlier) update the same way:
+the exe renames itself to `IdleonSkilling.exe` and your settings carry over. Those
+versions only look for a file called `IdleonBot.exe`, so each release also includes
+the same exe under that name. For a new install, download `IdleonSkilling.exe`.
 
 The repo must be public for the update check to work without a GitHub token.
 
